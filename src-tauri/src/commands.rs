@@ -1,4 +1,3 @@
-use base64::Engine;
 use serde::Serialize;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -297,19 +296,17 @@ pub async fn capture_remote_backdrop(app: AppHandle) -> Result<Option<String>, S
 
     let (sender, receiver) = tokio::sync::oneshot::channel();
     webview
-        .with_webview(move |platform| backdrop::capture_preview(platform, sender))
+        .with_webview(move |platform| backdrop::capture(platform, sender))
         .map_err(|error| format!("无法截取远控画面（{error}）。"))?;
 
-    let result = tokio::time::timeout(Duration::from_secs(2), receiver)
+    let encoded = tokio::time::timeout(Duration::from_secs(2), receiver)
         .await
         .map_err(|_| "截取远控画面超时。".to_string())?
         .map_err(|_| "截取远控画面被中断。".to_string())??;
-    if result.is_empty() {
+    if encoded.is_empty() {
         return Err("远控画面为空，已使用纯色背景。".to_string());
     }
-    Ok(Some(
-        base64::engine::general_purpose::STANDARD.encode(result),
-    ))
+    Ok(Some(encoded))
 }
 
 #[tauri::command]

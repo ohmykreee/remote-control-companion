@@ -134,7 +134,7 @@ Tauri 命令里直接调用 `Window::add_child` / `Webview::set_size` 会在某�
   `z-index: 60` 且 `pointer-events: auto`，弹窗内容也整体下移；打开弹窗后标题栏必须保持清晰、可点击、
   可拖动。弹窗的 `onInteractOutside` 只在事件目标位于 `.titlebar` 内时阻止关闭，不要改成全局 ignore，
   否则点击遮罩也无法关闭。
-- 打开菜单前，通过 WebView2 自身的 `CapturePreview`（JPEG）截取远端画面，作为本地覆盖层的模糊背景；
+- 打开菜单前，通过 WebView2 自身截取远端画面（小分辨率 JPEG，见「覆盖层背景截图」），作为本地覆盖层的模糊背景；
   不要用屏幕截图或页面内 canvas。截图数据只在内存中，覆盖层关闭时丢弃；截图失败时退回纯色背景，不阻塞菜单使用。
 - 关于弹窗与加载页的 logo 直接引用 `src-tauri/icons/icon.png`，保证和 exe/任务栏图标一致；不要再用 Lucide 拼一个替代 logo。
   标题栏仍按设计不显示 logo。
@@ -236,9 +236,13 @@ Tauri 命令里直接调用 `Window::add_child` / `Webview::set_size` 会在某�
 ### 覆盖层背景截图
 
 - `capture_remote_backdrop` 与 VR 截图 API 是两套东西：前者只用于菜单/设置的背景伪装，后者给插件使用。
-- 通过 `Webview::with_webview` 取得 WebView2 controller，调用 `ICoreWebView2::CapturePreview` 输出 JPEG；
-  不要用 GDI 屏幕截图，避免遮挡、DPI 和窗口捕获问题。
-- 捕获发生在 `set_chrome_overlay` 之前，否则远端 WebView 已被隐藏。`backdropTask` 需要合并并发调用。
+- 通过 `Webview::with_webview` 取得 WebView2 controller，先用 CDP `Page.getLayoutMetrics` 读可视区域，
+  再用 `Page.captureScreenshot`（`clip` + `scale`、JPEG）让 Chromium 直接输出约 320 CSS px 宽的图
+  （实际像素随 DPI 缩放，125% 下约 400px）。背景之后会被模糊并铺满窗口，小图足够；不要退回
+  `ICoreWebView2::CapturePreview` 的全分辨率截图（会拖住远控页面渲染、并把上百 KB 交给本地 chrome），
+  也不要用 GDI 屏幕截图。
+- 捕获发生在 `set_chrome_overlay` 之前，否则远端 WebView 已被隐藏（隐藏后截图请求会一直等不到画面）。
+  `backdropTask` 需要合并并发调用。
 - 图像以 data URL 放在本地 chrome，带 CSS blur；不写磁盘，不进入桥，不暴露给远端页面。
 - 失败路径必须静默降级到纯色背景，菜单仍然可用；不要把错误弹给终端用户。
 
@@ -398,6 +402,8 @@ pnpm dlx shadcn-svelte@latest add <component> --overwrite --yes
     VR 截图 API 只在设置开启时作为单独的第二个注入出现。
   - 已用本地 UDP mock 验证长行省略号滚动、自定义行滚动、占位符替换和 codeblock 预览；也验证了快速问答
     推送的三行显示、初始停留、逐字滚动、结尾停留和恢复原内容。
+  - 已用真实鼠标事件验证菜单背景改为低分辨率截图（960x600 / 125% 下 400x235、约 7 KB，原为 1200x695、
+    约 70 KB）：菜单打开耗时不变，远控页面侧的截图停顿下降，模糊背景观感一致；页面滚动时截图跟随滚动位置。
 - 本地 mock 远控页：`node test/mock-remote.mjs`，默认 `http://127.0.0.1:39001/`；页面会显示
   `isSecureContext`、伴侣 API 是否可用、麦克风与截图结果，并提供 `window.__DSH_REMOTE__` 假数据，
   用于不连接真实远控页面时测试 VRChat OSC 面板。
