@@ -1,27 +1,270 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <defs>
-    <linearGradient id="bg" x1="14" y1="10" x2="112" y2="120" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#15245c"/>
-      <stop offset=".52" stop-color="#0a1230"/>
-      <stop offset="1" stop-color="#040711"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img">
+  <title>DSH Remote Companion</title>
+  <desc>Solid DeepSeek-blue dashboard tile with a companion badge overlapping the bottom-right corner; the badge uses the Lucide cast icon (ISC).</desc>
+<defs>
+    <!-- Background -->
+    <linearGradient id="background" x1="0" y1="0" x2="0.92" y2="1">
+      <stop offset="0" stop-color="#2c4cd8"/>
+      <stop offset="0.32" stop-color="#142a72"/>
+      <stop offset="0.64" stop-color="#081128"/>
+      <stop offset="1" stop-color="#02040a"/>
     </linearGradient>
-    <linearGradient id="accent" x1="38" y1="42" x2="94" y2="90" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#8ea4ff"/>
-      <stop offset="1" stop-color="#4d6bff"/>
+    <radialGradient id="backgroundBloom" cx="46%" cy="46%" r="62%">
+      <stop offset="0" stop-color="#3d5fff" stop-opacity=".45"/>
+      <stop offset=".5" stop-color="#142763" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#02040a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="backgroundFloor" cx="50%" cy="91%" r="56%">
+      <stop offset="0" stop-color="#2f52de" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#2f52de" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="backgroundVignette" cx="50%" cy="47%" r="76%">
+      <stop offset=".52" stop-color="#00030b" stop-opacity="0"/>
+      <stop offset=".84" stop-color="#00030b" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#00030b" stop-opacity=".52"/>
+    </radialGradient>
+
+    <!-- Glass bezel: the scene shows through, the edges catch the light -->
+    <linearGradient id="glassBody" x1=".06" y1="0" x2=".94" y2="1">
+      <stop offset="0" stop-color="#eef4ff" stop-opacity=".24"/>
+      <stop offset=".24" stop-color="#c0d2f8" stop-opacity=".15"/>
+      <stop offset=".52" stop-color="#7e94c9" stop-opacity=".1"/>
+      <stop offset=".78" stop-color="#a3b9e8" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#f3f8ff" stop-opacity=".26"/>
     </linearGradient>
-    <linearGradient id="ring" x1="28" y1="46" x2="100" y2="80" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#57dbe5"/>
-      <stop offset="1" stop-color="#4d6bff"/>
+    <linearGradient id="glassTint" x1="0" y1="0" x2=".8" y2="1">
+      <stop offset="0" stop-color="#9db7ff" stop-opacity=".07"/>
+      <stop offset=".55" stop-color="#4d6bfe" stop-opacity=".025"/>
+      <stop offset="1" stop-color="#9db7ff" stop-opacity=".06"/>
     </linearGradient>
+    <linearGradient id="glassSheen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset=".15" stop-color="#ffffff" stop-opacity=".11"/>
+      <stop offset=".33" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="glassEdgeLight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".14"/>
+      <stop offset=".3" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset=".7" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".12"/>
+    </linearGradient>
+    <linearGradient id="glassOuterRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+      <stop offset=".16" stop-color="#e2ecff" stop-opacity=".48"/>
+      <stop offset=".5" stop-color="#a7bbe6" stop-opacity=".18"/>
+      <stop offset=".82" stop-color="#eef5ff" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".98"/>
+    </linearGradient>
+    <linearGradient id="glassInnerRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".72"/>
+      <stop offset=".2" stop-color="#dbe7ff" stop-opacity=".34"/>
+      <stop offset=".55" stop-color="#98add8" stop-opacity=".1"/>
+      <stop offset=".85" stop-color="#e6efff" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".56"/>
+    </linearGradient>
+    <linearGradient id="innerLightSpill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9db4ff" stop-opacity=".4"/>
+      <stop offset=".5" stop-color="#4d6bfe" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#9db4ff" stop-opacity=".34"/>
+    </linearGradient>
+
+    <linearGradient id="frameFill" x1="0" y1="0" x2=".8" y2="1">
+      <stop offset="0" stop-color="#0a1428"/>
+      <stop offset="1" stop-color="#040a16"/>
+    </linearGradient>
+
+    <!-- Interface panels -->
+    <linearGradient id="leftPanel" x1="0" y1="0" x2=".9" y2="1">
+      <stop offset="0" stop-color="#1d3059"/>
+      <stop offset=".48" stop-color="#142341"/>
+      <stop offset="1" stop-color="#0c1729"/>
+    </linearGradient>
+    <linearGradient id="rightPanel" x1="0" y1="0" x2=".85" y2="1">
+      <stop offset="0" stop-color="#1b2c50"/>
+      <stop offset=".55" stop-color="#121f3a"/>
+      <stop offset="1" stop-color="#0b1526"/>
+    </linearGradient>
+    <linearGradient id="panelSheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".045"/>
+      <stop offset=".2" stop-color="#ffffff" stop-opacity=".01"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Data graphics -->
+    <linearGradient id="donutStroke" x1=".05" y1=".12" x2=".95" y2=".92">
+      <stop offset="0" stop-color="#b6c8ff"/>
+      <stop offset=".5" stop-color="#6a87ff"/>
+      <stop offset="1" stop-color="#3454dc"/>
+    </linearGradient>
+    <linearGradient id="cyanStroke" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c8d7ff"/>
+      <stop offset="1" stop-color="#88a4ff"/>
+    </linearGradient>
+    <linearGradient id="barPurple" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#95adff"/>
+      <stop offset="1" stop-color="#5a76f2"/>
+    </linearGradient>
+    <linearGradient id="barBlue" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b9cbff"/>
+      <stop offset="1" stop-color="#84a0ff"/>
+    </linearGradient>
+    <linearGradient id="barCyan" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8aabff"/>
+      <stop offset="1" stop-color="#5270ff"/>
+    </linearGradient>
+    <linearGradient id="controlPurple" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7f98ff"/>
+      <stop offset="1" stop-color="#3453dc"/>
+    </linearGradient>
+    <linearGradient id="controlIcon" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#eef4ff"/>
+      <stop offset="1" stop-color="#c4d4ff"/>
+    </linearGradient>
+    <linearGradient id="dropCapLines" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9db3ff" stop-opacity=".88"/>
+      <stop offset="1" stop-color="#7c95e8" stop-opacity=".6"/>
+    </linearGradient>
+
+    <!-- Soft illumination and glass finish -->
+    <filter id="frameGlow" x="-30%" y="-45%" width="160%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="21" result="blur"/>
+      <feColorMatrix in="blur" type="matrix" values="0 0 0 0 0.26  0 0 0 0 0.4  0 0 0 0 1  0 0 0 .42 0" result="tint"/>
+      <feMerge><feMergeNode in="tint"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="softPanelShadow" x="-20%" y="-20%" width="140%" height="150%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="8" result="blur"/>
+      <feOffset dy="5" result="offset"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".28"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="frostGrain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".62" numOctaves="2" seed="11" stitchTiles="stitch" result="noise"/>
+      <feColorMatrix in="noise" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 .85 0 0 -.3"/>
+    </filter>
+    <filter id="rimGlow" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3.2"/>
+    </filter>
+    <filter id="innerGlow" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <filter id="lineSoften" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation=".45"/>
+    </filter>
+
+    <mask id="glassMask" maskUnits="userSpaceOnUse" x="130" y="323" width="990" height="570">
+      <rect x="156" y="349" width="937" height="518" rx="103" fill="none" stroke="#fff" stroke-width="38"/>
+    </mask>
+
+    <linearGradient id="badgeBody" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4a67e0"/>
+      <stop offset=".55" stop-color="#22357e"/>
+      <stop offset="1" stop-color="#0e1a38"/>
+    </linearGradient>
+    <linearGradient id="badgeRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".62"/>
+      <stop offset=".5" stop-color="#a7bbe6" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#dbe7ff" stop-opacity=".46"/>
+    </linearGradient>
+    <linearGradient id="badgeSheen" x1="0" y1="0" x2=".8" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".3"/>
+      <stop offset=".5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="badgeShadow" x="-40%" y="-40%" width="180%" height="190%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#02040c" flood-opacity=".55"/>
+    </filter>
+
+    <clipPath id="tileClip"><rect x="0" y="0" width="1024" height="1024" rx="224"/></clipPath>
   </defs>
-  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
-  <circle cx="64" cy="64" r="42" fill="none" stroke="url(#ring)" stroke-opacity=".24" stroke-width="2"/>
-  <rect x="35" y="22" width="58" height="84" rx="15" fill="none" stroke="#ecf2ff" stroke-width="4.5"/>
-  <path d="M51 96h26" stroke="#ecf2ff" stroke-width="4.5" stroke-linecap="round"/>
-  <circle cx="64" cy="61" r="20" fill="url(#accent)"/>
-  <circle cx="64" cy="61" r="7" fill="#071029"/>
-  <path d="M27 45c-6 4-10 11-10 19s4 15 10 19M101 45c6 4 10 11 10 19s-4 15-10 19" fill="none" stroke="#57dbe5" stroke-width="4.5" stroke-linecap="round" opacity=".9"/>
-  <circle cx="102" cy="102" r="18" fill="#0a1022" stroke="#0b0f16" stroke-width="3"/>
-  <circle cx="102" cy="102" r="14.5" fill="none" stroke="#57dbe5" stroke-width="2"/>
-  <path d="M98.5 94.5l11 7.5-11 7.5z" fill="#8ea4ff"/>
+  <g clip-path="url(#tileClip)">
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#background)"/>
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#backgroundBloom)"/>
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#backgroundFloor)"/>
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#backgroundVignette)"/>
+    <rect x="1" y="1" width="1022" height="1022" rx="224" fill="none" stroke="#4c6be0" stroke-opacity=".34" stroke-width="2"/>
+  </g>
+  <g transform="translate(-65.17 -61.92) scale(0.92421)">
+<!-- Glass bezel: a thin lit rim around the dashboard -->
+  <g filter="url(#frameGlow)">
+    <rect x="156" y="349" width="937" height="518" rx="103" fill="none" stroke="url(#glassBody)" stroke-width="38"/>
+  </g>
+
+  <!-- Dashboard interior -->
+  <rect x="175" y="368" width="899" height="480" rx="84" fill="url(#frameFill)"/>
+
+  <!-- Glass surface: tint, soft reflection, frost, inner light -->
+  <g mask="url(#glassMask)">
+    <rect x="137" y="330" width="975" height="556" rx="122" fill="url(#glassTint)"/>
+    <rect x="137" y="330" width="975" height="556" rx="122" fill="url(#glassEdgeLight)"/>
+    <rect x="137" y="330" width="975" height="556" rx="122" fill="url(#glassSheen)"/>
+    <rect x="137" y="330" width="975" height="556" rx="122" fill="none" stroke="#eef5ff" stroke-width="7" opacity=".16" filter="url(#innerGlow)"/>
+    <rect x="137" y="330" width="975" height="556" rx="122" fill="#ffffff" filter="url(#frostGrain)" opacity=".13"/>
+    <rect x="175" y="368" width="899" height="480" rx="84" fill="none" stroke="url(#innerLightSpill)" stroke-width="12" opacity=".24" filter="url(#innerGlow)"/>
+    <rect x="173.6" y="366.6" width="901.8" height="482.8" rx="85.4" fill="none" stroke="#02050c" stroke-opacity=".14" stroke-width="1.4" filter="url(#lineSoften)"/>
+  </g>
+
+  <!-- Crisp rims -->
+  <rect x="137.6" y="330.6" width="973.8" height="554.8" rx="121.4" fill="none" stroke="url(#glassOuterRim)" stroke-width="1.5"/>
+  <rect x="137.6" y="330.6" width="973.8" height="554.8" rx="121.4" fill="none" stroke="url(#glassOuterRim)" stroke-width="3.4" filter="url(#rimGlow)" opacity=".18"/>
+  <rect x="175.8" y="368.8" width="897.4" height="478.4" rx="83.2" fill="none" stroke="url(#glassInnerRim)" stroke-width="1.35"/>
+  <rect x="175.8" y="368.8" width="897.4" height="478.4" rx="83.2" fill="none" stroke="url(#glassInnerRim)" stroke-width="3" filter="url(#rimGlow)" opacity=".16"/>
+
+  <!-- Three inset interface panels -->
+  <g filter="url(#softPanelShadow)">
+    <rect x="211" y="404" width="314" height="414" rx="48" fill="url(#leftPanel)"/>
+    <rect x="211" y="404" width="314" height="414" rx="48" fill="url(#panelSheen)"/>
+    <rect x="548" y="404" width="490" height="200" rx="47" fill="url(#rightPanel)"/>
+    <rect x="548" y="404" width="490" height="200" rx="47" fill="url(#panelSheen)"/>
+    <rect x="548" y="627" width="490" height="191" rx="47" fill="url(#rightPanel)"/>
+    <rect x="548" y="627" width="490" height="191" rx="47" fill="url(#panelSheen)"/>
+  </g>
+
+  <!-- Donut chart -->
+  <circle cx="372" cy="551" r="94" fill="none" stroke="url(#donutStroke)" stroke-width="46"/>
+  <path d="M 394.9 459.8 A 94 94 0 0 1 465.7 555.9" fill="none" stroke="url(#cyanStroke)" stroke-width="46" stroke-linecap="round"/>
+
+  <!-- Drop-cap inspired decoration beneath the chart -->
+  <g transform="translate(225 690) scale(5.2)">
+    <path d="M8.844 13.742C8.967 12.328 8.45 10.4 8.45 9.65C8.45 8.94 8.88 8.43 9.6 8.43C11.285 8.43 12.106 8.281 12.685 8.104C13.71 7.791 14.585 6.768 15.055 5.945C15.137 5.803 14.99 5.641 14.829 5.671C13.829 5.86 12.828 5.376 11.827 4.978C10.659 4.514 9.491 4.707 8.935 4.876C8.805 4.915 8.658 4.819 8.636 4.686C8.468 3.643 7.405 2.615 5.498 2.238C4.54 2.048 3.748 1.574 3.347 1.202C3.252 1.113 3.088 1.125 3.03 1.242C2.628 2.059 2.168 3.82 5.248 6.115C5.82 6.494 6.31 6.785 6.574 7.637C6.72 8.104 6.157 9.168 6.061 9.368C5.157 11.27 5.089 12.19 4.926 13.742" fill="none" stroke="#8aa4ef" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>
+  </g>
+  <g fill="url(#dropCapLines)">
+    <rect x="326" y="699" width="154" height="31" rx="15.5"/>
+    <rect x="326" y="750" width="105" height="31" rx="15.5"/>
+  </g>
+
+  <!-- Analytics bars -->
+  <g>
+    <rect x="604" y="518" width="39" height="54" rx="13" fill="url(#barPurple)"/>
+    <rect x="669" y="495" width="39" height="77" rx="13" fill="url(#barPurple)"/>
+    <rect x="734" y="461" width="39" height="111" rx="13" fill="url(#barBlue)"/>
+    <rect x="795" y="495" width="39" height="77" rx="13" fill="url(#barBlue)"/>
+    <rect x="853" y="438" width="38" height="134" rx="13" fill="url(#barCyan)"/>
+  </g>
+
+  <!-- Status indicators -->
+  <circle cx="982" cy="473" r="20.5" fill="#8aa6ff"/>
+  <circle cx="982" cy="542" r="20.5" fill="#d3e1ff"/>
+
+  <!-- Playback controls -->
+  <g fill="url(#controlIcon)">
+    <!-- Previous / rewind -->
+    <rect x="609" y="699" width="13" height="54" rx="6.5"/>
+    <path d="M657 699.5C660 697.8 662 700 662 703.5V748.5C662 752 660 754 657 752.3L625 731.5C622 729.6 622 722.2 625 720.3Z"/>
+    <!-- Next / fast-forward -->
+    <rect x="979" y="699" width="13" height="54" rx="6.5"/>
+    <path d="M941 699.5C938 697.8 936 700 936 703.5V748.5C936 752 938 754 941 752.3L973 731.5C976 729.6 976 722.2 973 720.3Z"/>
+  </g>
+  <circle cx="799" cy="722" r="74" fill="url(#controlPurple)"/>
+  <path d="M780 698.5C780 692.5 784 691 789 694L830 716.5C836 720 836 724 830 727.5L789 750C784 753 780 751.5 780 745.5Z" fill="#eef3ff"/>
+  
+  </g>
+
+  <g transform="translate(700 690)">
+    <rect width="300" height="300" rx="78" fill="url(#badgeBody)" filter="url(#badgeShadow)"/>
+    <rect width="300" height="300" rx="78" fill="url(#badgeSheen)"/>
+    <rect x="1.6" y="1.6" width="296.8" height="296.8" rx="76.4" fill="none" stroke="url(#badgeRim)" stroke-width="2.4"/>
+    <g transform="translate(69 69) scale(6.75)" fill="none" stroke="#eef3ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8"/><path d="M2 16a5 5 0 0 1 4 4"/><line x1="2" x2="2.01" y1="20" y2="20"/>
+    </g>
+  </g>
 </svg>

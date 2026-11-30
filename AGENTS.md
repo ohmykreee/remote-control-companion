@@ -348,7 +348,8 @@ pnpm dlx shadcn-svelte@latest add <component> --overwrite --yes
 - 设置页的 codeblock 是展示用 `<pre>`，shadcn 没有对应组件；它的切换按钮、Textarea、Switch 等交互控件仍必须
   使用 shadcn。注入到远控页面的“推送到 OSC”悬浮按钮只能使用原生 `<button>`，不能把本地 Svelte 组件带进页面。
 - 界面保持小而安静：初始窗口只有左侧连接、右侧设置；不要再加入大段装饰、状态卡堆叠或第二个主按钮。
-- 应用/任务栏图标来自 dsh-remote-control 图标，并在右下角叠加一个小播放徽标；通过
+- 应用/任务栏图标来自 dsh-remote-control 的实心深蓝仪表盘图标，并在右下角叠加一个超出原圆角方框的圆角
+  方形徽标；徽标内只使用 Lucide `cast`（ISC），不要手绘。通过
   `pnpm tauri icon src-tauri/icons/icon.svg` 从该 SVG 生成全套图标。
 - 远端页打开时，chrome 只有 44px；任何未处于覆盖层中的界面元素都不可见或不可点击。新功能必须明确它在哪个层。
 
