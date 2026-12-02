@@ -1,4 +1,3 @@
-mod backdrop;
 mod bridge;
 mod capture;
 mod commands;
@@ -63,7 +62,6 @@ pub fn run() {
             commands::go_home,
             commands::open_remote,
             commands::refresh_remote,
-            commands::capture_remote_backdrop,
             commands::set_chrome_overlay,
             commands::get_osc_preview,
             commands::quit_app,

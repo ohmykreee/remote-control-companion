@@ -36,7 +36,6 @@ src-tauri/src/
   commands.rs             IPC 命令；会操作 WebView 的命令必须避开主线程死锁
   layout.rs               子 WebView 的尺寸、位置、显示/隐藏
   remote.rs               URL、安全上下文参数、远端初始化脚本
-  backdrop.rs             用 WebView2 自身截取远控画面，作为菜单模糊背景
   motion.rs               把减少动态效果同步给远控页面的 prefers-reduced-motion
   language.rs             通过 WebView2 消息接收远控页面语言、主题与状态
   osc.rs                  最小 OSC 编码与 UDP 发送
@@ -137,9 +136,9 @@ Tauri 命令里直接调用 `Window::add_child` / `Webview::set_size` 会在某�
   `z-index: 60` 且 `pointer-events: auto`，弹窗内容也整体下移；打开弹窗后标题栏必须保持清晰、可点击、
   可拖动。弹窗的 `onInteractOutside` 只在事件目标位于 `.titlebar` 内时阻止关闭，不要改成全局 ignore，
   否则点击遮罩也无法关闭。
-- 打开菜单前，通过 WebView2 自身截取远端画面（约 400px 宽的 JPEG 帧，见「覆盖层背景截图」），
-  作为本地覆盖层的模糊背景；不要用屏幕截图或页面内 canvas 截图。截图数据只在内存中，覆盖层关闭时丢弃；
-  截图失败时退回纯色背景，不阻塞菜单使用。
+- 打开菜单时，覆盖层使用深色背景（`.remote-backdrop` 的渐变 + 遮罩），**不要在打开路径上截图**：
+  WebView2 的截图/录屏都要等下一帧，远控页面静止时实测要 1.5 秒，菜单会明显卡一下；布局切换本身只需约 20ms。
+  详见「覆盖层背景」。
 - 关于弹窗与加载页的 logo 直接引用 `src-tauri/icons/icon.png`，保证和 exe/任务栏图标一致；不要再用 Lucide 拼一个替代 logo。
   标题栏仍按设计不显示 logo。
 
@@ -237,21 +236,17 @@ Tauri 命令里直接调用 `Window::add_child` / `Webview::set_size` 会在某�
   **只监听回环地址**，不要改成 0.0.0.0。token/端点只注入给已连接的远端顶层页面。
 - 协议是二进制信封：4 字节 little-endian JSON 头长度 + JSON 头 + PNG 字节；失败时发送 JSON 文本错误。
 
-### 覆盖层背景截图
+### 覆盖层背景
 
-- `capture_remote_backdrop` 与 VR 截图 API 是两套东西：前者只用于菜单/设置的背景伪装，后者给插件使用。
-- 通过 `Webview::with_webview` 取得 WebView2 controller，用 CDP `Page.startScreencast`（`maxWidth` / `maxHeight`
-  400、JPEG）取**第一帧**，随即 `Page.stopScreencast` 并注销事件监听。Chromium 自己把 screencast 帧缩小，
-  不会动页面：一帧约 7–9 KB、10 ms 上下，正是模糊垫底需要的。
-- **不要**改用 `Page.captureScreenshot` 的 `clip` + `scale`（或 `captureBeyondViewport` 快照）来缩图：
-  Chromium 会临时改写页面的 device metrics，实时画面会明显缩小一两帧；用 Desktop+ 之类显卡捕获看窗口时
-  一清二楚（实际踩过）。也不要用 GDI / 桌面截图（遮挡、DPI、窗口捕获都会出问题）。
-- 事件监听必须注销：命令在拿到帧之后（以及超时之后）再通过一次 `with_webview` 调 `backdrop::finish`。
-  `webview2_com` 的 handler 不要在自身回调里注销自己，否则可能在执行中释放闭包。
-- 捕获发生在 `set_chrome_overlay` 之前，否则远端 WebView 已被隐藏（隐藏后画面不再更新，等帧会一直拖到超时）。
-  `backdropTask` 需要合并并发调用。
-- 图像以 data URL 放在本地 chrome，带 CSS blur；不写磁盘，不进入桥，不暴露给远端页面。
-- 失败路径必须静默降级到纯色背景，菜单仍然可用；不要把错误弹给终端用户。
+- 菜单/设置/关于的覆盖层只显示深色背景（`src/App.svelte` 的 `.remote-backdrop` 渐变 + `.backdrop-veil`），
+  不截图、不缓存远控画面。
+- **不要在打开路径上截取远控画面**：WebView2 的 `CapturePreview`、`Page.captureScreenshot`、`Page.startScreencast`
+  都要等**下一帧**才出图。远控页面在动时 10–40ms，画面静止时实测要 **1.5 秒**（命令 2s 超时后退回纯色背景）；
+  而布局切换（隐藏远端 + chrome 撑满窗口）只需要约 20ms。所以截图会把菜单打开变成肉眼可见的卡顿。
+- 也不要用 `clip.scale` 把截图缩小：Chromium 会临时改写页面 device metrics，实时画面会明显缩小一两帧。
+- 如果以后想要回模糊垫底，必须先**预取并缓存**（例如覆盖层关闭后、页面刚加载时后台截一帧），
+  打开时直接使用缓存；不要在点击到覆盖层出现之间做任何等待。
+- VR 截图 API（`window.__DSH_COMPANION__`）是另一套东西，只给插件使用，与覆盖层无关。
 
 ### VR 截图
 
@@ -409,10 +404,10 @@ pnpm dlx shadcn-svelte@latest add <component> --overwrite --yes
     VR 截图 API 只在设置开启时作为单独的第二个注入出现。
   - 已用本地 UDP mock 验证长行省略号滚动、自定义行滚动、占位符替换和 codeblock 预览；也验证了快速问答
     推送的三行显示、初始停留、逐字滚动、结尾停留和恢复原内容。
-  - 已用 60fps 桌面录制逐帧比对验证菜单背景截图不可见、无感：`Page.startScreencast` 第一帧约 7–9 KB、
-    8–15 ms（旧方案整页截图约 40 ms / 55 KB；带 `clip.scale` 的截图会让远控页面整页缩小约两帧，
-    Desktop+ 显卡捕获下一眼可见）；chrome WebView 撑满窗口时的一帧白闪由 `background_color = #0d1118`
-    消除；菜单打开约 35 ms，模糊背景观感不变。
+  - 已验证覆盖层不再截取远控画面：WebView2 的截图/录屏都要等下一帧，静止页面实测 1.5s（布局切换仅约 20ms），
+    因此菜单改为直接使用深色背景，打开耗时降到约 20ms；chrome WebView 撑满窗口时的一帧白闪由
+    `background_color = #0d1118` 消除。此前基于 `Page.startScreencast` 的模糊垫底（约 8–15ms）在页面
+    静止时同样要等 1.5s，已一并移除。
 - 本地 mock 远控页：`node test/mock-remote.mjs`，默认 `http://127.0.0.1:39001/`；页面会显示
   `isSecureContext`、伴侣 API 是否可用、麦克风与截图结果，并提供 `window.__DSH_REMOTE__` 假数据，
   用于不连接真实远控页面时测试 VRChat OSC 面板。
@@ -474,7 +469,7 @@ LICENSE、THIRD_PARTY_NOTICES。
   `openvrpaths.vrpath` 都会被搜索；`DSH_COMPANION_OPENVR_PATH` 可指定测试库。
   `DSH_COMPANION_VR_MOCK=1` 返回确定性预览，只用于无头测试，不应作为生产截图。
 - 安全上下文豁免在 Windows 使用 Chromium 启动参数；Linux 使用回环转发获得 localhost 安全上下文。
-  覆盖层背景截图在 Linux 暂时降级为纯色背景。
+  覆盖层背景在两端一致：深色渐变底，不做截图。
 - 窗口靠边隐藏使用 Tauri 的鼠标/窗口 API；KDE/GNOME Wayland 可能拒绝移动窗口，X11 会话可完整工作。
   全局老板键由 `tauri-plugin-global-shortcut` 提供，Wayland 下可能不可用。
 

@@ -10,15 +10,12 @@
   import AboutDialog from '$lib/components/AboutDialog.svelte';
   import { Toaster } from '$lib/components/ui/sonner/index.js';
   import * as Dialog from '$lib/components/ui/dialog/index.js';
-  import { api } from '$lib/api';
   import { companion } from '$lib/state.svelte';
   import { copy, setCopyLocale } from '$lib/copy.svelte';
 
   let settingsOpen = $state(false);
   let aboutOpen = $state(false);
   let menuOpen = $state(false);
-  let remoteBackdrop = $state<string | null>(null);
-  let backdropTask: Promise<void> | null = null;
   const linux = $derived(companion.appInfo?.platform.startsWith('Linux') ?? false);
 
   onMount(() => {
@@ -95,42 +92,12 @@
   });
 
   function backToHome(): void {
-    remoteBackdrop = null;
     void companion.goHome();
-  }
-
-  async function captureBackdrop(): Promise<void> {
-    if (backdropTask) return backdropTask;
-    backdropTask = (async () => {
-      try {
-        const encoded = await api.captureRemoteBackdrop();
-        if (!encoded) return;
-        // The backend already captures a small frame, so it is shown as-is.
-        const source = `data:image/jpeg;base64,${encoded}`;
-        const image = new Image();
-        const loaded = new Promise<void>((resolve) => {
-          image.onload = () => resolve();
-          image.onerror = () => resolve();
-        });
-        image.src = source;
-        await loaded;
-        remoteBackdrop = source;
-      } catch {
-        // The overlay still works with its plain dark fallback.
-      } finally {
-        backdropTask = null;
-      }
-    })();
-    return backdropTask;
   }
 
   async function ensureOverlay(): Promise<void> {
     if (!companion.isRemote || companion.overlay) return;
-    await captureBackdrop();
-    if (!menuOpen && !settingsOpen && !aboutOpen) {
-      remoteBackdrop = null;
-      return;
-    }
+    if (!menuOpen && !settingsOpen && !aboutOpen) return;
     await companion.ensureOverlay();
   }
 
@@ -138,7 +105,6 @@
     window.setTimeout(async () => {
       if (menuOpen || settingsOpen || aboutOpen) return;
       await companion.releaseOverlay();
-      remoteBackdrop = null;
     }, 0);
   }
 
@@ -208,9 +174,6 @@
       <HomeView />
     {:else if companion.overlay}
       <div class="remote-backdrop">
-        {#if remoteBackdrop}
-          <img class="backdrop-image" src={remoteBackdrop} alt="" aria-hidden="true" />
-        {/if}
         <div class="backdrop-veil"></div>
       </div>
     {/if}
@@ -316,18 +279,6 @@
     background:
       radial-gradient(900px 560px at 30% 0%, rgb(50 76 190 / 8%), transparent 65%),
       #0b0f16;
-  }
-
-  .backdrop-image {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    filter: blur(18px) brightness(0.78) contrast(1.04) saturate(0.92);
-    transform: scale(1.08);
-    transform-origin: center;
-    opacity: 0.96;
   }
 
   .backdrop-veil {
