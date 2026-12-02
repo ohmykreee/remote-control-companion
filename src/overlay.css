@@ -1,0 +1,987 @@
+@import "./app.css";
+
+html,
+body {
+  background: transparent !important;
+  color-scheme: dark;
+}
+
+body.vr-overlay-page {
+  overflow: hidden;
+  background: transparent !important;
+}
+
+#overlay {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+/* PhotoSwipe lives inside the small always-on-top window, so keep its chrome
+   compact and transparent around the image. */
+.pswp {
+  --pswp-bg: rgb(5 8 14 / 82%);
+  --pswp-placeholder-bg: transparent;
+}
+
+.pswp__button {
+  width: 38px;
+  height: 38px;
+}
+
+.pswp__button--close {
+  border-radius: 999px;
+  background-color: rgb(255 255 255 / 12%);
+  margin: 8px;
+}
+
+.pswp__counter {
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+/* -------------------------------------------------------------------------
+   VR overlay HUD
+   ------------------------------------------------------------------------- */
+
+.vr-overlay-page .overlay-root {
+  --avatar-ring-inner: rgb(255 255 255 / 68%);
+  --avatar-ring-outer: rgb(0 0 0 / 46%);
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 12px 10px 14px;
+  color: #f6f8ff;
+  font-family: var(--font-sans);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.vr-overlay-page .overlay-root.closing {
+  pointer-events: none;
+}
+
+.vr-overlay-page .hud-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(94 104 124 / 42%) transparent;
+}
+
+.vr-overlay-page .hud-viewport::-webkit-scrollbar {
+  width: 5px;
+}
+
+.vr-overlay-page .hud-viewport::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgb(94 104 124 / 42%);
+}
+
+.vr-overlay-page .hud-stack {
+  width: 100%;
+  min-height: 0;
+  flex: none;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+.vr-overlay-page .hud-stack > * {
+  flex: none;
+}
+
+.vr-overlay-page .turn-group {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+}
+
+.vr-overlay-page .turn-group > * {
+  flex: none;
+}
+
+.vr-overlay-page .hud-card {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 22px;
+  border: 1px solid rgb(255 255 255 / 58%);
+  background:
+    linear-gradient(180deg, rgb(250 252 255 / 86%), rgb(235 240 249 / 76%));
+  color: #10151e;
+  box-shadow: none;
+  backdrop-filter: blur(24px) saturate(1.12);
+  overflow: hidden;
+}
+
+.vr-overlay-page .answer-card {
+  max-height: 226px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 29px 18px 12px;
+}
+
+.vr-overlay-page .answer-card.status {
+  padding: 17px 20px;
+}
+
+.vr-overlay-page .answer-card.historical {
+  padding-top: 14px;
+}
+
+.vr-overlay-page .answer-card.error {
+  background:
+    linear-gradient(180deg, rgb(255 247 249 / 88%), rgb(255 228 233 / 78%));
+  border-color: rgb(255 214 220 / 72%);
+}
+
+.vr-overlay-page .answer-body {
+  min-height: 0;
+  max-height: 158px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+
+.vr-overlay-page .answer-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.62;
+  letter-spacing: 0.005em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.vr-overlay-page .answer-card.status .answer-text {
+  color: #465266;
+  font-size: 12.5px;
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  user-select: none;
+}
+
+.vr-overlay-page .answer-text.error-text {
+  color: #a51e35;
+}
+
+.vr-overlay-page .answer-loading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.vr-overlay-page .answer-spinner {
+  flex: none;
+  color: #627088;
+  animation: vr-answer-spin 900ms linear infinite;
+}
+
+@keyframes vr-answer-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.vr-overlay-page .answer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  row-gap: 2px;
+  color: #8a93a4;
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+  padding-left: 1px;
+}
+
+.vr-overlay-page .stream-caret {
+  display: inline-block;
+  width: 2px;
+  height: 12px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  border-radius: 99px;
+  background: #6a7fa8;
+  animation: vr-caret 1s steps(2, end) infinite;
+}
+
+.vr-overlay-page .card-close {
+  position: absolute;
+  top: 7px;
+  left: 9px;
+  z-index: 2;
+  width: 24px !important;
+  height: 24px !important;
+  padding: 0 !important;
+  border-radius: 999px;
+  color: #48546a;
+  background: transparent;
+  box-shadow: none;
+}
+
+.vr-overlay-page .card-close:hover {
+  color: #111827;
+  background: rgb(15 23 42 / 8%);
+}
+
+/* -------------------------------------------------------------------------
+   Screenshot preview card
+   ------------------------------------------------------------------------- */
+
+
+
+
+
+
+
+
+
+
+
+/* -------------------------------------------------------------------------
+   Wake chip
+   ------------------------------------------------------------------------- */
+
+.vr-overlay-page .wake-chip {
+  max-width: 100%;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 54%);
+  background: rgb(247 249 253 / 74%);
+  color: #263246;
+  font-size: 10.5px;
+  line-height: 1.35;
+  letter-spacing: 0.015em;
+  text-align: center;
+  box-shadow: 0 9px 22px rgb(0 0 0 / 24%);
+  backdrop-filter: blur(18px) saturate(1.1);
+}
+
+/* -------------------------------------------------------------------------
+   Avatar and buttons
+   ------------------------------------------------------------------------- */
+
+.vr-overlay-page .avatar-stage {
+  position: relative;
+  width: 100%;
+  height: 160px;
+  flex: none;
+}
+
+.vr-overlay-page .avatar-shell {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 2;
+  width: 108px;
+  height: 108px;
+  margin-left: -54px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+}
+
+.vr-overlay-page .avatar-shell:active {
+  cursor: grabbing;
+}
+
+.vr-overlay-page .avatar-shell.capturing {
+  cursor: pointer;
+}
+
+
+
+
+
+
+.vr-overlay-page .avatar-disc {
+  position: relative;
+  z-index: 1;
+  width: 96px;
+  height: 96px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  overflow: hidden;
+  /* The inner/outer halves of the single local theme ring. */
+  border: 4px solid var(--avatar-ring-inner);
+  /* The PNG has a transparent background; only the frame is painted. */
+  background: transparent;
+  box-shadow:
+    0 0 0 4px var(--avatar-ring-outer),
+    0 16px 36px rgb(0 0 0 / 38%);
+}
+
+.vr-overlay-page .avatar-disc img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 46%;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 11px rgb(0 0 0 / 30%));
+  -webkit-user-drag: none;
+}
+
+.vr-overlay-page .avatar-shell.capturing .avatar-disc {
+  border-color: rgb(255 220 224 / 78%);
+  box-shadow:
+    0 0 0 4px var(--avatar-ring-outer),
+    0 16px 36px rgb(0 0 0 / 38%);
+}
+
+
+.vr-overlay-page .orbit-button {
+  position: absolute;
+  z-index: 3;
+  margin-left: -24px;
+  margin-top: -24px;
+}
+
+.vr-overlay-page .orbit-left {
+  left: calc(50% - 71px);
+  top: 95px;
+}
+
+.vr-overlay-page .orbit-bottom {
+  left: 50%;
+  top: 136px;
+}
+
+.vr-overlay-page .orbit-right {
+  left: calc(50% + 71px);
+  top: 95px;
+}
+
+.vr-overlay-page .hud-button {
+  width: 48px !important;
+  height: 48px !important;
+  padding: 0 !important;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 66%);
+  background: rgb(246 248 252 / 78%);
+  color: #141b26;
+  box-shadow:
+    0 10px 24px rgb(0 0 0 / 28%),
+    inset 0 1px 0 rgb(255 255 255 / 72%);
+  backdrop-filter: blur(16px) saturate(1.1);
+  transition:
+    transform 120ms ease,
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease;
+}
+
+.vr-overlay-page .hud-button:hover {
+  background: rgb(255 255 255 / 92%);
+  border-color: rgb(255 255 255 / 94%);
+}
+
+.vr-overlay-page .hud-button:active {
+  transform: scale(0.93);
+}
+
+.vr-overlay-page .hud-button:disabled {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.vr-overlay-page .mic-button.active {
+  background: linear-gradient(180deg, #ff7182 0%, #cc2943 100%);
+  border-color: rgb(255 199 206 / 70%);
+  color: #fff;
+  box-shadow:
+    0 0 0 5px rgb(255 86 108 / 18%),
+    0 12px 30px rgb(207 38 65 / 38%);
+}
+
+.vr-overlay-page .camera-button:hover {
+  color: #1f3f8f;
+  background: rgb(239 244 255 / 94%);
+  border-color: rgb(174 192 255 / 84%);
+}
+
+
+
+
+@keyframes vr-caret {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vr-overlay-page .hud-card,
+  .vr-overlay-page .wake-chip,
+  .vr-overlay-page .stream-caret {
+    animation: none !important;
+  }
+}
+
+.vr-overlay-page .pswp__button--close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin: 8px 10px 0 0;
+  border-radius: 999px;
+  background-color: rgb(255 255 255 / 16%);
+}
+
+.vr-overlay-page .pswp__button--close .pswp__icn {
+  position: static;
+  width: 20px;
+  height: 20px;
+  top: auto;
+  left: auto;
+}
+
+.vr-overlay-page .pswp__top-bar {
+  background: linear-gradient(180deg, rgb(3 6 12 / 45%), transparent);
+}
+
+.vr-overlay-page .pending-note {
+  margin: 2px 0 0;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid rgb(195 145 55 / 22%);
+  background: rgb(255 198 92 / 16%);
+  color: #735421;
+  font-size: 10px;
+  line-height: 1.5;
+  user-select: none;
+}
+
+/* Sanitized Markdown inside the answer card. */
+.vr-overlay-page .answer-markdown {
+  color: #10151e;
+  font-size: 13.5px;
+  line-height: 1.62;
+  letter-spacing: 0.005em;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+.vr-overlay-page .answer-markdown > :first-child {
+  margin-top: 0;
+}
+
+.vr-overlay-page .answer-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.vr-overlay-page .answer-markdown p {
+  margin: 0 0 6px;
+}
+
+.vr-overlay-page .answer-markdown h1,
+.vr-overlay-page .answer-markdown h2,
+.vr-overlay-page .answer-markdown h3,
+.vr-overlay-page .answer-markdown h4 {
+  margin: 8px 0 4px;
+  font-size: 13.5px;
+  font-weight: 680;
+  line-height: 1.4;
+}
+
+.vr-overlay-page .answer-markdown ul,
+.vr-overlay-page .answer-markdown ol {
+  margin: 4px 0 7px;
+  padding-left: 20px;
+}
+
+.vr-overlay-page .answer-markdown li {
+  margin: 1px 0;
+}
+
+.vr-overlay-page .answer-markdown strong {
+  font-weight: 660;
+}
+
+.vr-overlay-page .answer-markdown code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgb(15 23 42 / 7%);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.vr-overlay-page .answer-markdown pre {
+  margin: 6px 0;
+  padding: 8px 9px;
+  border-radius: 9px;
+  overflow-x: auto;
+  background: #101827;
+  color: #e8eefc;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.vr-overlay-page .answer-markdown pre code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+}
+
+.vr-overlay-page .answer-markdown blockquote {
+  margin: 5px 0;
+  padding: 2px 0 2px 9px;
+  border-left: 3px solid #b7c4da;
+  color: #4b576a;
+}
+
+.vr-overlay-page .answer-markdown a {
+  color: #2f5fd0;
+  text-decoration: underline;
+}
+
+.vr-overlay-page .answer-markdown hr {
+  margin: 8px 0;
+  border: 0;
+  border-top: 1px solid rgb(15 23 42 / 12%);
+}
+
+.vr-overlay-page .answer-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.vr-overlay-page .answer-markdown th,
+.vr-overlay-page .answer-markdown td {
+  padding: 3px 6px;
+  border: 1px solid rgb(15 23 42 / 14%);
+  text-align: left;
+}
+
+.vr-overlay-page .answer-markdown ul {
+  list-style: disc outside;
+}
+
+.vr-overlay-page .answer-markdown ol {
+  list-style: decimal outside;
+}
+
+.vr-overlay-page .answer-markdown li::marker {
+  color: #6b7890;
+}
+
+.vr-overlay-page .answer-card.pending .answer-body {
+  max-height: 118px;
+}
+
+/* Transparent character interior: the supplied PNG has an alpha channel, so
+   only the black/white frame and the scene behind it remain. */
+.vr-overlay-page .avatar-disc img {
+  transform: scale(1.07);
+}
+
+/* -------------------------------------------------------------------------
+   Refined overlay controls
+   ------------------------------------------------------------------------- */
+
+.vr-overlay-page .question-row {
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.vr-overlay-page .question-row.has-image .question-bubble {
+  max-width: calc(100% - 64px);
+}
+
+.vr-overlay-page .question-attachment {
+  flex: none;
+  width: 56px !important;
+  height: 56px !important;
+  padding: 0 !important;
+  overflow: hidden;
+  border-radius: 16px !important;
+  border: 1px solid rgb(255 255 255 / 62%);
+  background: rgb(250 252 255 / 68%);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 18%);
+  backdrop-filter: blur(16px) saturate(1.08);
+  transition:
+    transform 150ms ease,
+    border-color 150ms ease;
+}
+
+.vr-overlay-page .question-attachment img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.vr-overlay-page .question-attachment:hover {
+  transform: translateY(-1px);
+  border-color: rgb(255 255 255 / 84%);
+}
+
+.vr-overlay-page .question-bubble {
+  align-self: flex-end;
+  max-width: 92%;
+  min-width: 0;
+  flex: 0 1 auto;
+  padding: 8px 12px;
+  border-radius: 14px 14px 4px 14px;
+  border: 1px solid rgb(255 255 255 / 56%);
+  background: rgb(250 252 255 / 68%);
+  color: #1b2533;
+  font-size: 13.5px;
+  line-height: 1.62;
+  letter-spacing: 0.005em;
+  text-align: left;
+  overflow-wrap: anywhere;
+  user-select: text;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 18%);
+  backdrop-filter: blur(16px) saturate(1.08);
+}
+
+.vr-overlay-page .avatar-level-fill {
+  position: absolute;
+  inset: -14px;
+  z-index: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.86);
+  /* A filled green level disc, not a ring. */
+  background: rgb(34 197 94 / 34%);
+  transition: opacity 140ms ease-out, transform 140ms ease-out;
+}
+
+.vr-overlay-page .avatar-shell.capturing .avatar-level-fill {
+  opacity: calc(0.16 + var(--level) * 0.52);
+  transform: scale(calc(0.92 + var(--level) * 0.2));
+}
+
+.vr-overlay-page .avatar-shell.speaking .avatar-level-fill {
+  opacity: 0.5;
+  animation: vr-speak-level 1.15s ease-in-out infinite;
+}
+
+@keyframes vr-speak-level {
+  0%,
+  100% {
+    opacity: 0.24;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.62;
+    transform: scale(1.06);
+  }
+}
+
+.vr-overlay-page .cancel-float-wrap {
+  position: absolute;
+  top: 44px;
+  left: calc(50% - 71px);
+  z-index: 5;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  margin-top: -17px;
+}
+
+.vr-overlay-page .cancel-button {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 999px;
+  border: 1px solid rgb(255 209 214 / 72%);
+  background: linear-gradient(180deg, #ff7182 0%, #cc2943 100%);
+  color: #fff;
+  box-shadow:
+    0 0 0 4px rgb(255 86 108 / 12%),
+    0 8px 18px rgb(120 16 32 / 38%);
+}
+
+.vr-overlay-page .cancel-button:hover {
+  background: linear-gradient(180deg, #ff8492 0%, #d7344c 100%);
+  border-color: rgb(255 226 230 / 88%);
+}
+
+.vr-overlay-page .orbit-camera {
+  position: absolute;
+  top: 95px;
+  left: calc(50% + 71px);
+  z-index: 3;
+  width: 48px;
+  height: 48px;
+  margin-left: -24px;
+  margin-top: -24px;
+}
+
+.vr-overlay-page .orbit-camera .camera-button {
+  width: 48px !important;
+  height: 48px !important;
+  overflow: hidden;
+}
+
+.vr-overlay-page .camera-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.vr-overlay-page .camera-button.has-image:hover .camera-thumb {
+  opacity: 0.9;
+}
+
+.vr-overlay-page .screenshot-remove-wrap {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  z-index: 6;
+}
+
+.vr-overlay-page .screenshot-remove {
+  width: 20px !important;
+  height: 20px !important;
+  padding: 0 !important;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 60%);
+  background: rgb(250 252 255 / 92%);
+  color: #a51e35;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 32%);
+}
+
+.vr-overlay-page .screenshot-remove:hover {
+  background: #fff;
+  color: #7f1327;
+}
+
+/* -------------------------------------------------------------------------
+   Collapsed state: only the bottom button remains.
+   ------------------------------------------------------------------------- */
+
+.vr-overlay-page .overlay-root.collapsed {
+  justify-content: center;
+  align-items: center;
+  padding: 8px;
+}
+
+.vr-overlay-page .collapsed-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+}
+
+.vr-overlay-page .collapsed-toggle {
+  width: 48px !important;
+  height: 48px !important;
+}
+
+/* -------------------------------------------------------------------------
+   Dark theme (follows the remote page)
+   ------------------------------------------------------------------------- */
+
+.vr-overlay-page .theme-dark .hud-card {
+  border-color: rgb(255 255 255 / 12%);
+  background:
+    linear-gradient(180deg, rgb(20 27 40 / 90%), rgb(10 15 24 / 82%));
+  color: #eef3fb;
+  box-shadow: none;
+}
+
+.vr-overlay-page .theme-dark .answer-card.error {
+  border-color: rgb(255 128 146 / 24%);
+  background:
+    linear-gradient(180deg, rgb(43 20 27 / 92%), rgb(27 11 17 / 84%));
+}
+
+.vr-overlay-page .theme-dark .answer-text {
+  color: #e8eefb;
+}
+
+.vr-overlay-page .theme-dark .answer-card.status .answer-text {
+  color: #a8b6ca;
+}
+
+.vr-overlay-page .theme-dark .answer-text.error-text {
+  color: #ff9aa8;
+}
+
+.vr-overlay-page .theme-dark .answer-spinner {
+  color: #9aabc2;
+}
+
+.vr-overlay-page .theme-dark .answer-meta {
+  color: #8e9db3;
+}
+
+.vr-overlay-page .theme-dark .answer-markdown {
+  color: #e8eefb;
+}
+
+.vr-overlay-page .theme-dark .answer-markdown code {
+  background: rgb(255 255 255 / 8%);
+  color: #f2f6ff;
+}
+
+.vr-overlay-page .theme-dark .answer-markdown pre {
+  background: #070b12;
+  color: #e8eefb;
+}
+
+.vr-overlay-page .theme-dark .answer-markdown blockquote {
+  border-left-color: #43516a;
+  color: #a9b6c9;
+}
+
+.vr-overlay-page .theme-dark .answer-markdown a {
+  color: #8eafff;
+}
+
+.vr-overlay-page .theme-dark .answer-markdown hr,
+.vr-overlay-page .theme-dark .answer-markdown th,
+.vr-overlay-page .theme-dark .answer-markdown td {
+  border-color: rgb(255 255 255 / 12%);
+}
+
+.vr-overlay-page .theme-dark .card-close {
+  color: #c6d2e4;
+}
+
+.vr-overlay-page .theme-dark .card-close:hover {
+  color: #fff;
+  background: rgb(255 255 255 / 8%);
+}
+
+.vr-overlay-page .theme-dark .pending-note {
+  border-color: rgb(255 193 94 / 20%);
+  background: rgb(255 193 94 / 14%);
+  color: #f0c87d;
+}
+
+.vr-overlay-page .theme-dark .stream-caret {
+  background: #9fb4d8;
+}
+
+.vr-overlay-page .theme-dark .wake-chip {
+  border-color: rgb(255 255 255 / 14%);
+  background: rgb(7 11 18 / 72%);
+  color: #e8eefb;
+}
+
+.vr-overlay-page .theme-dark .question-bubble {
+  border-color: rgb(255 255 255 / 14%);
+  background: rgb(17 24 36 / 82%);
+  color: #e8eefb;
+}
+
+.vr-overlay-page .theme-dark .question-attachment {
+  border-color: rgb(255 255 255 / 18%);
+  background: rgb(17 24 36 / 82%);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 30%);
+}
+
+.vr-overlay-page .theme-dark .question-attachment:hover {
+  border-color: rgb(151 176 255 / 50%);
+}
+
+.vr-overlay-page .theme-dark .hud-button {
+  border-color: rgb(255 255 255 / 18%);
+  background: rgb(7 11 18 / 72%);
+  color: #f1f5ff;
+  box-shadow:
+    0 10px 24px rgb(0 0 0 / 38%),
+    inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+
+.vr-overlay-page .theme-dark .hud-button:hover {
+  border-color: rgb(255 255 255 / 30%);
+  background: rgb(24 32 48 / 90%);
+}
+
+.vr-overlay-page .theme-dark .camera-button:hover {
+  border-color: rgb(151 176 255 / 50%);
+  background: rgb(24 44 94 / 80%);
+  color: #fff;
+}
+
+.vr-overlay-page .theme-dark .screenshot-remove {
+  border-color: rgb(255 255 255 / 24%);
+  background: rgb(7 11 18 / 88%);
+  color: #ffb7c1;
+}
+
+.vr-overlay-page .theme-dark .screenshot-remove:hover {
+  background: rgb(90 18 32 / 92%);
+  color: #fff;
+}
+
+/* Svelte transitions already shorten to zero; stop the continuous effects too. */
+.overlay-root.reduce-motion .avatar-level-fill,
+.overlay-root.reduce-motion .stream-caret {
+  animation: none !important;
+}
+
+.vr-overlay-page .theme-dark .cancel-button {
+  border-color: rgb(255 209 214 / 72%);
+  background: linear-gradient(180deg, #ff7182 0%, #cc2943 100%);
+  color: #fff;
+}
+
+.vr-overlay-page .theme-dark .cancel-button:hover {
+  border-color: rgb(255 226 230 / 88%);
+  background: linear-gradient(180deg, #ff8492 0%, #d7344c 100%);
+}
+
+/* The single character ring also has a dark/light variant. */
+.vr-overlay-page .overlay-root.theme-dark {
+  --avatar-ring-inner: rgb(0 0 0 / 64%);
+  --avatar-ring-outer: rgb(255 255 255 / 56%);
+}
+
+.vr-overlay-page .theme-dark .hud-viewport {
+  scrollbar-color: rgb(255 255 255 / 20%) transparent;
+}
+
+.vr-overlay-page .theme-dark .hud-viewport::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 20%);
+}

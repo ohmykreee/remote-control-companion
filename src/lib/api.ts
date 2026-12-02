@@ -11,6 +11,7 @@ export interface Settings {
   microphone_label: string;
   replace_clipboard_with_vr: boolean;
   delay_vr_capture: boolean;
+  vr_overlay_enabled: boolean;
   force_secure_context: boolean;
   auto_secure_context: boolean;
   window_opacity: number;
@@ -68,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   microphone_label: '',
   replace_clipboard_with_vr: false,
   delay_vr_capture: false,
+  vr_overlay_enabled: false,
   force_secure_context: false,
   auto_secure_context: true,
   window_opacity: 100,

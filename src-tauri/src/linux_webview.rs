@@ -362,3 +362,24 @@ fn find_by_name(root: &impl IsA<gtk::Widget>, name: &str) -> Option<gtk::Widget>
     }
     None
 }
+
+/// The standalone VR overlay is a top-level WebKit window, so it needs the
+/// same WebKitGTK media permissions as the remote child view.
+pub fn install_overlay_media_permissions(window: &tauri::WebviewWindow) {
+    let _ = window.with_webview(|platform| {
+        let view = platform.inner();
+        if let Some(settings) = WebViewExt::settings(&view) {
+            settings.set_enable_media(true);
+            settings.set_enable_media_stream(true);
+            settings.set_enable_webrtc(true);
+        }
+        view.connect_permission_request(|_, request| {
+            if request.is::<UserMediaPermissionRequest>() {
+                request.allow();
+                true
+            } else {
+                false
+            }
+        });
+    });
+}

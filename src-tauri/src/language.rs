@@ -107,6 +107,7 @@ fn handle_ui_message(app: &AppHandle, value: &serde_json::Value) {
     if let Some(theme) = value.get("theme").and_then(|value| value.as_str()) {
         if theme == "light" || theme == "dark" {
             let _ = app.emit_to(crate::layout::CHROME_LABEL, "remote-theme", theme);
+            crate::vr_overlay::set_theme(app, theme);
             #[cfg(target_os = "linux")]
             crate::linux_webview::set_theme(app, theme);
         }
@@ -117,6 +118,7 @@ fn handle_ui_message(app: &AppHandle, value: &serde_json::Value) {
 /// titlebar could keep a light theme after returning to the connection page.
 pub fn reset_theme(app: &AppHandle) {
     let _ = app.emit_to(crate::layout::CHROME_LABEL, "remote-theme", "dark");
+    crate::vr_overlay::set_theme(app, "dark");
     #[cfg(target_os = "linux")]
     crate::linux_webview::set_theme(app, "dark");
 }

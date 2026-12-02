@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost"
+    />
+    <title>DSH VR Overlay</title>
+  </head>
+  <body class="vr-overlay-page">
+    <div id="overlay"></div>
+    <script type="module" src="/src/overlay.ts"></script>
+  </body>
+</html>

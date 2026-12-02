@@ -43,4 +43,6 @@ pub struct AppState {
     pub remote_status: Mutex<Option<crate::vrchat::StatusSnapshot>>,
     /// One-off chatbox push requested by selecting text on the remote page.
     pub osc_push: Mutex<Option<crate::vrchat::PushRequest>>,
+    /// Standalone VR overlay window and its direct remote-control socket.
+    pub vr_overlay: Arc<crate::vr_overlay::VrOverlay>,
 }

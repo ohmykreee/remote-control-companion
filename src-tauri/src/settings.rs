@@ -14,6 +14,7 @@ pub struct Settings {
     pub microphone_label: String,
     pub replace_clipboard_with_vr: bool,
     pub delay_vr_capture: bool,
+    pub vr_overlay_enabled: bool,
     pub force_secure_context: bool,
     pub auto_secure_context: bool,
     pub window_opacity: u8,
@@ -49,6 +50,7 @@ impl Default for Settings {
             microphone_label: String::new(),
             replace_clipboard_with_vr: false,
             delay_vr_capture: false,
+            vr_overlay_enabled: false,
             force_secure_context: false,
             auto_secure_context: true,
             window_opacity: 100,
@@ -89,6 +91,7 @@ impl Settings {
         }
         if !self.replace_clipboard_with_vr {
             self.delay_vr_capture = false;
+            self.vr_overlay_enabled = false;
         }
         self.window_opacity = self.window_opacity.clamp(MIN_WINDOW_OPACITY, 100);
         self.boss_key = self.boss_key.trim().to_string();
@@ -264,6 +267,30 @@ mod tests {
         assert_eq!(settings.vrchat_osc_host, DEFAULT_VRC_OSC_HOST);
         assert_eq!(settings.vrchat_osc_port, 38765);
         assert_eq!(settings.vrchat_osc_mode, DEFAULT_VRC_OSC_MODE);
+    }
+
+    #[test]
+    fn sanitize_disables_the_vr_overlay_when_screenshots_are_off() {
+        let mut settings = Settings {
+            replace_clipboard_with_vr: false,
+            delay_vr_capture: true,
+            vr_overlay_enabled: true,
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert!(!settings.delay_vr_capture);
+        assert!(!settings.vr_overlay_enabled);
+    }
+
+    #[test]
+    fn sanitize_keeps_the_vr_overlay_when_screenshots_are_on() {
+        let mut settings = Settings {
+            replace_clipboard_with_vr: true,
+            vr_overlay_enabled: true,
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert!(settings.vr_overlay_enabled);
     }
 
     #[test]

@@ -22,5 +22,11 @@ export default defineConfig({
   build: {
     target: 'chrome130',
     sourcemap: false,
+    rollupOptions: {
+      input: {
+        main: path.resolve(root, 'index.html'),
+        overlay: path.resolve(root, 'overlay.html'),
+      },
+    },
   },
 });

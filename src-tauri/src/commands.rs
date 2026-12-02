@@ -133,6 +133,8 @@ fn save_settings_blocking(app: AppHandle, settings: Settings) -> Result<Settings
             window_behavior::restore_hidden_window(&window);
         }
     }
+    crate::vr_overlay::sync(&app);
+    crate::vr_overlay::emit_settings(&app);
     Ok(next)
 }
 
@@ -169,7 +171,10 @@ fn go_home_blocking(app: AppHandle) -> Result<LayoutState, String> {
     runtime.overlay = false;
     layout::sync(&app, &runtime)?;
     crate::language::reset_theme(&app);
-    Ok(layout_state(&runtime))
+    let state = layout_state(&runtime);
+    drop(runtime);
+    crate::vr_overlay::sync(&app);
+    Ok(state)
 }
 
 #[tauri::command]
@@ -247,7 +252,10 @@ fn open_remote_blocking(
         logging::redact_url(url.as_str()),
         runtime.secure_context_applied
     ));
-    Ok(layout_state(&runtime))
+    let state = layout_state(&runtime);
+    drop(runtime);
+    crate::vr_overlay::sync(&app);
+    Ok(state)
 }
 
 #[tauri::command]
@@ -275,7 +283,10 @@ fn refresh_remote_blocking(app: AppHandle) -> Result<LayoutState, String> {
         "已重新载入远控页面 {}",
         logging::redact_url(url.as_str())
     ));
-    Ok(layout_state(&runtime))
+    let state = layout_state(&runtime);
+    drop(runtime);
+    crate::vr_overlay::sync(&app);
+    Ok(state)
 }
 
 #[tauri::command]

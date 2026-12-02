@@ -47,5 +47,7 @@ src-tauri/Cargo.lock text eol=lf linguist-generated=true
 *.otf binary
 *.pdf binary
 *.wav binary
+*.data binary
+*.wasm binary
 *.mp3 binary
 *.m4a binary

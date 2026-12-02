@@ -14,6 +14,7 @@ mod paths;
 mod remote;
 mod settings;
 mod state;
+mod vr_overlay;
 mod vrchat;
 mod webview_guard;
 mod window_behavior;
@@ -66,6 +67,14 @@ pub fn run() {
             commands::set_chrome_overlay,
             commands::get_osc_preview,
             commands::quit_app,
+            vr_overlay::get_vr_overlay_state,
+            vr_overlay::vr_overlay_ask,
+            vr_overlay::vr_overlay_stop,
+            vr_overlay::vr_overlay_reset,
+            vr_overlay::vr_overlay_transcribe,
+            vr_overlay::vr_overlay_capture,
+            vr_overlay::vr_overlay_set_collapsed,
+            vr_overlay::vr_overlay_log,
         ])
         .setup(|app| {
             paths::ensure_data_dirs()
@@ -94,6 +103,7 @@ pub fn run() {
                 capture_lock: Arc::new(Mutex::new(())),
                 remote_status: Mutex::new(None),
                 osc_push: Mutex::new(None),
+                vr_overlay: Arc::new(vr_overlay::VrOverlay::new()),
             });
 
             bridge::start(app.handle().clone(), listener);
@@ -146,6 +156,13 @@ pub fn run() {
 
             let handle = app.handle().clone();
             window.on_window_event(move |event| {
+                if matches!(event, WindowEvent::CloseRequested { .. }) {
+                    // The overlay is a separate top-level window; without this the
+                    // process would keep running with only the floating window left.
+                    logging::info("主窗口关闭，应用退出");
+                    handle.exit(0);
+                    return;
+                }
                 if matches!(
                     event,
                     WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }

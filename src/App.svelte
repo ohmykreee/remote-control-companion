@@ -24,6 +24,7 @@
     let stopSettingsListener: (() => void) | undefined;
     let stopBackListener: (() => void) | undefined;
     let stopRefreshListener: (() => void) | undefined;
+    let stopVrOverlayListener: (() => void) | undefined;
     void listen<string>('remote-language', (event) => {
       const language = event.payload === 'en' ? 'en' : 'zh';
       if (companion.settings.language !== language) {
@@ -75,11 +76,19 @@
         stopRefreshListener = unlisten;
       })
       .catch(() => {});
+    void listen<boolean>('vr-overlay-setting', (event) => {
+      companion.settings.vr_overlay_enabled = event.payload === true;
+    })
+      .then((unlisten) => {
+        stopVrOverlayListener = unlisten;
+      })
+      .catch(() => {});
     return () => {
       stopLanguageListener?.();
       stopSettingsListener?.();
       stopBackListener?.();
       stopRefreshListener?.();
+      stopVrOverlayListener?.();
     };
   });
 

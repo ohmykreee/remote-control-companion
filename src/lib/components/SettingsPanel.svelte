@@ -55,11 +55,18 @@
   }
 
   function setReplacement(checked: boolean): void {
-    void companion.save({ replace_clipboard_with_vr: checked });
+    void companion.save({
+      replace_clipboard_with_vr: checked,
+      ...(checked ? {} : { delay_vr_capture: false, vr_overlay_enabled: false }),
+    });
   }
 
   function setDelay(checked: boolean): void {
     void companion.save({ delay_vr_capture: checked });
+  }
+
+  function setVrOverlay(checked: boolean): void {
+    void companion.save({ vr_overlay_enabled: checked });
   }
 
   function setSecureContext(checked: boolean): void {
@@ -392,6 +399,18 @@
           checked={companion.settings.delay_vr_capture}
           onCheckedChange={setDelay}
           aria-label={copy.settings.screenshot.delay}
+        />
+      </div>
+
+      <div class="toggle-row sub">
+        <div class="toggle-copy">
+          <span class="toggle-title">{copy.settings.screenshot.overlay}</span>
+          <span class="toggle-hint">{copy.settings.screenshot.overlayHint}</span>
+        </div>
+        <Switch
+          checked={companion.settings.vr_overlay_enabled}
+          onCheckedChange={setVrOverlay}
+          aria-label={copy.settings.screenshot.overlay}
         />
       </div>
     {/if}

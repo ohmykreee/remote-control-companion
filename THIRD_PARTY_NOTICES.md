@@ -34,3 +34,19 @@ Font License 1.1:
 The camera-shutter sound in `capture-countdown.wav` is
 "DSLR Shutter fast 006.wav" by ristooooo1, via Freesound
 (<https://freesound.org/s/539136/>), released under CC0 1.0.
+
+## VR overlay
+
+- `@sherpaw/kws` and its Sherpa-ONNX WebAssembly runtime: Apache-2.0
+  (<https://github.com/sumimakito/sherpaw>).
+- The bundled keyword-spotting model
+  `sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20` is Apache-2.0, packaged by
+  Moeru AI from the upstream k2-fsa/sherpa-onnx release
+  (<https://huggingface.co/moeru-ai/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20>).
+  See `public/kws/LICENSE` for the model license.
+- PhotoSwipe: MIT (<https://photoswipe.com>).
+- marked: MIT (<https://github.com/markedjs/marked>).
+- DOMPurify: Apache-2.0 OR MPL-2.0
+  (<https://github.com/cure53/DOMPurify>).
+- The VR overlay character illustration (`src/lib/vr-overlay/character.png`)
+  was supplied by the project owner for use in this application.
