@@ -116,6 +116,7 @@ pub fn create_chrome_webview(app: &AppHandle) -> Result<(), String> {
             tauri::LogicalSize::new(width.max(1.0), height.max(1.0)),
         )
         .map_err(|error| format!("无法创建主窗口内容（{error}）。"))?;
+    crate::webview_guard::install(&chrome);
     #[cfg(target_os = "linux")]
     crate::linux_webview::configure(&window, &chrome, None, true);
     #[cfg(not(target_os = "linux"))]
@@ -192,6 +193,7 @@ pub fn create_or_replace_remote(
             tauri::LogicalSize::new(width.max(1.0), (height - TITLEBAR_HEIGHT).max(1.0)),
         )
         .map_err(|error| format!("无法打开远控页面，请确认地址可访问（{error}）。"))?;
+    crate::webview_guard::install(&new_webview);
     if let Some(old_label) = runtime.remote_label.take() {
         if let Some(old) = app.get_webview(&old_label) {
             let _ = old.hide();

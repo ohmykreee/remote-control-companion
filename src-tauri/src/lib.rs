@@ -15,6 +15,7 @@ mod remote;
 mod settings;
 mod state;
 mod vrchat;
+mod webview_guard;
 mod window_behavior;
 
 use std::sync::{Arc, Mutex};

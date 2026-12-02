@@ -1,9 +1,19 @@
 (function () {
   'use strict';
-  if (window.top !== window) return;
 
   var config = __DSH_COMPANION_CONFIG__;
   if (location.origin !== config.origin) return;
+
+  // The remote console is embedded as a document, not opened as a browser.
+  // The host removes the print/save menu entries and shortcuts; this also
+  // blocks a page script calling print() on its own.
+  try {
+    window.print = function () {};
+  } catch (_) {
+    // Pages that freeze the method keep their own behavior.
+  }
+
+  if (window.top !== window) return;
 
   // Report the page's language, theme and live console data through the single
   // host message channel. Windows uses WebView2's web-message channel;

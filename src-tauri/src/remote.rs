@@ -314,6 +314,14 @@ mod tests {
     }
 
     #[test]
+    fn state_script_blocks_page_printing() {
+        let settings = Settings::default();
+        let url = normalize_remote_url("http://127.0.0.1:38765/").unwrap();
+        let script = state_script(&settings, &url);
+        assert!(script.contains("window.print = function () {}"));
+    }
+
+    #[test]
     fn vr_api_script_is_injected_separately() {
         let bridge = BridgeInfo {
             port: 1234,

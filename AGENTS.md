@@ -42,13 +42,14 @@ src-tauri/src/
   vrchat.rs               VRChat 聊天框状态面板格式与刷新线程
   linux_webview.rs        Linux 原生应用栏/工具栏，以及 GTK 侧边栏布局
   window_behavior.rs      窗口透明度、全局老板键、靠边隐藏滑动
+  webview_guard.rs        从原生菜单和快捷键中拦截打印、保存（Windows）
   settings.rs             Data/settings.json
   capture.rs              OpenVR 截图、3 秒提示音
   bridge.rs               仅回环的 WebSocket 截图桥
   paths.rs                portable Data 布局
   state.rs                运行时状态、桥 token
 assets/
-  remote_bootstrap.js     注入远端页面的麦克风 shim、状态回报与 API 容器
+  remote_bootstrap.js     注入远端页面的麦克风 shim、状态回报、打印拦截与 API 容器
   remote_vr_api.js        暴露给 dsh-remote-control 的截图 API
 test/mock-remote.mjs      本地远控页 mock
 scripts/                  开发期 CDP 辅助脚本、便携打包
@@ -213,7 +214,8 @@ Tauri 命令里直接调用 `Window::add_child` / `Webview::set_size` 会在某�
   `RC-Companion/<版本>`；不要写死 UA。这样 `dsh-remote-control` 的原始 UA 悬停内容仍包含真实的
   WebKit/WebView2 平台与引擎版本。
 - 远端 WebView 打开剪贴板访问，并将 WebView2 权限请求静默设为 `Allow`。
-- `remote_bootstrap.js` 注入到所有文档，但检查 `window.top === window` 与 `location.origin`；只在目标页顶层生效。
+- `remote_bootstrap.js` 注入到所有文档；先检查 `location.origin` 并安装打印拦截，再要求
+  `window.top === window` 才继续其余行为，因此只有目标页顶层会做状态回报与 API 容器。
 - 若设置里保存了麦克风 label，会包装 `navigator.mediaDevices.getUserMedia`：在远端页面自己的
   device list 中按 label 找到设备，并强制 `deviceId.exact`。设备 id 是 origin 作用域的，不能用本地页的 id。
 - `initialization_script` 在 Windows 会进入子 frame；上面的 guard 不可删除。
@@ -226,6 +228,18 @@ Tauri 命令里直接调用 `Window::add_child` / `Webview::set_size` 会在某�
   `remote-<hash>` profile；不要共用一个 profile。
 - 该开关按“下一次创建远控 WebView”生效，即重连/刷新后。界面提示必须与实际行为一致。
 - 不要通过 JS 伪造 `isSecureContext`，浏览器不接受，且会影响插件判断。
+
+### 打印与保存拦截
+
+- 远控页面是外部网页，不提供浏览器打印页、保存页面等界面；右键菜单仍是 WebView2 原生菜单。
+- Windows 在 `webview_guard.rs` 的 `ContextMenuRequested` 中只移除 `print` 和以 `save` 开头的菜单项，
+  复制、粘贴、检查等其余原生项保留。不要改成自绘右键菜单。
+- `AcceleratorKeyPressed` 对 Ctrl+P / Ctrl+S 设置 `IsBrowserAcceleratorKeyEnabled(false)`：只跳过浏览器
+  自己的打印/保存处理，按键事件仍会传给页面，远控页面实现的快捷键不受影响。不要用 `SetHandled(true)`
+  作为常规路径，否则会吞掉页面的按键。
+- `remote_bootstrap.js` 在 origin 检查之后、顶层判断之前覆盖 `window.print`，页面脚本直接调用也不会打印；
+  子 frame 使用同一个 origin 检查。
+- WebKitGTK 没有内置打印/保存界面，Linux 不需要对应宿主拦截；页面脚本的 `print()` 由同一段注入脚本挡住。
 
 ### 截图 API 与桥
 
@@ -397,6 +411,8 @@ pnpm dlx shadcn-svelte@latest add <component> --overwrite --yes
   - 已验证开启减少动态效果后靠边隐藏不再播放滑动。
   - 已验证减少动态效果通过 CDP 同步到远控页面，`matchMedia` 收到 change 事件。
   - 已用 LAN http 地址验证安全上下文豁免（`window.isSecureContext === true`）和远端独立调试端口。
+  - 已验证远控页的 WebView2 原生右键菜单不再出现「打印」「另存为」（`更多工具` 中也不再包含），
+    复制等原生项保留；Ctrl+P / Ctrl+S 不打开打印或保存界面，按键仍到达页面；页面脚本调用 `print()` 被忽略。
   - 已验证按 label 选择麦克风后，远端页面 `getUserMedia` 返回所选设备。
   - 已用真实 VRChat（游戏内开启 OSC）验证聊天框面板：时间天气、音乐与进度、居中对称标题规则、
     `▶` / `⏸` 状态图标和实时进度刷新。
