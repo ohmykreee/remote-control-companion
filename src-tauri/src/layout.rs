@@ -96,6 +96,12 @@ pub fn create_chrome_webview(app: &AppHandle) -> Result<(), String> {
         .data_directory(data_dir)
         .enable_clipboard_access()
         .on_permission_request(|_, _| PermissionResponse::Allow)
+        // WebView2 paints newly exposed surface with its default white before
+        // the page catches up, which shows up as a white flash every time the
+        // chrome view grows from the titlebar to the full window for an
+        // overlay (very visible through a VR desktop mirror). Match the app
+        // background instead.
+        .background_color(tauri::webview::Color(13, 17, 24, 255))
         .disable_drag_drop_handler();
 
     #[cfg(all(windows, debug_assertions))]

@@ -299,13 +299,22 @@ pub async fn capture_remote_backdrop(app: AppHandle) -> Result<Option<String>, S
         .with_webview(move |platform| backdrop::capture(platform, sender))
         .map_err(|error| format!("无法截取远控画面（{error}）。"))?;
 
-    let encoded = tokio::time::timeout(Duration::from_secs(2), receiver)
-        .await
+    let result = tokio::time::timeout(Duration::from_secs(2), receiver).await;
+    // Release the screencast and its event handler even when no frame arrived,
+    // otherwise the registration stays on the remote WebView.
+    let _ = webview.with_webview(backdrop::finish);
+
+    let encoded = result
         .map_err(|_| "截取远控画面超时。".to_string())?
-        .map_err(|_| "截取远控画面被中断。".to_string())??;
+        .map_err(|_| "截取远控画面被中断。".to_string())?
+        .map_err(|error| {
+            logging::warn(&format!("背景截图失败: {error}"));
+            error
+        })?;
     if encoded.is_empty() {
         return Err("远控画面为空，已使用纯色背景。".to_string());
     }
+    logging::info(&format!("背景截图: {} 字节（base64）", encoded.len()));
     Ok(Some(encoded))
 }
 

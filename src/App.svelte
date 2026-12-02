@@ -105,6 +105,7 @@
       try {
         const encoded = await api.captureRemoteBackdrop();
         if (!encoded) return;
+        // The backend already captures a small frame, so it is shown as-is.
         const source = `data:image/jpeg;base64,${encoded}`;
         const image = new Image();
         const loaded = new Promise<void>((resolve) => {
