@@ -44,7 +44,8 @@ pub const DEFAULT_VRC_OSC_PORT: u16 = 9000;
 pub const DEFAULT_VRC_OSC_MODE: &str = "clock";
 pub const DEFAULT_WAKE_WORD: &str = "大肥鱼";
 pub const DEFAULT_WAKE_TOKENS: &str = "d à f éi y ú";
-pub const MAX_WAKE_WORD_CHARS: usize = 5;
+pub const MAX_WAKE_WORD_UNITS: usize = 5;
+pub const MAX_WAKE_TOKENS: usize = 120;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -103,8 +104,20 @@ impl Settings {
             self.vr_overlay_enabled = false;
         }
         self.vr_overlay_avatar = sanitize_avatar_name(&self.vr_overlay_avatar);
-        self.vr_overlay_wake_word = sanitize_wake_word(&self.vr_overlay_wake_word);
-        self.vr_overlay_wake_tokens = sanitize_wake_tokens(&self.vr_overlay_wake_tokens);
+        let wake_word = sanitize_wake_word(&self.vr_overlay_wake_word);
+        let wake_tokens = sanitize_wake_tokens(&self.vr_overlay_wake_tokens);
+        match (wake_word, wake_tokens) {
+            (Some(word), Some(tokens))
+                if wake_word_has_english(&word) == wake_tokens_have_english(&tokens) =>
+            {
+                self.vr_overlay_wake_word = word;
+                self.vr_overlay_wake_tokens = tokens;
+            }
+            _ => {
+                self.vr_overlay_wake_word = DEFAULT_WAKE_WORD.to_string();
+                self.vr_overlay_wake_tokens = DEFAULT_WAKE_TOKENS.to_string();
+            }
+        }
         self.window_opacity = self.window_opacity.clamp(MIN_WINDOW_OPACITY, 100);
         self.boss_key = self.boss_key.trim().to_string();
         if self.boss_key.len() > 64 {
@@ -156,67 +169,115 @@ fn is_han(character: char) -> bool {
     matches!(character as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF)
 }
 
-fn sanitize_wake_word(raw: &str) -> String {
-    let word: String = raw
-        .trim()
-        .chars()
-        .filter(|character| is_han(*character))
-        .take(MAX_WAKE_WORD_CHARS)
-        .collect();
-    if word.is_empty() {
-        DEFAULT_WAKE_WORD.to_string()
-    } else {
-        word
+fn is_wake_latin(character: char) -> bool {
+    character.is_ascii_alphabetic() || matches!(character, '\'' | '-')
+}
+
+fn flush_wake_unit(units: &mut Vec<String>, current: &mut String) {
+    if !current.is_empty() {
+        units.push(std::mem::take(current));
     }
 }
 
-fn sanitize_wake_tokens(raw: &str) -> String {
-    let tokens: Vec<&str> = raw
-        .split_whitespace()
-        .filter(|token| {
-            !token.is_empty()
-                && token.chars().all(|character| {
-                    character.is_ascii_alphabetic()
-                        || matches!(
-                            character,
-                            'ā' | 'á'
-                                | 'ǎ'
-                                | 'à'
-                                | 'ē'
-                                | 'é'
-                                | 'ě'
-                                | 'è'
-                                | 'ī'
-                                | 'í'
-                                | 'ǐ'
-                                | 'ì'
-                                | 'ō'
-                                | 'ó'
-                                | 'ǒ'
-                                | 'ò'
-                                | 'ū'
-                                | 'ú'
-                                | 'ǔ'
-                                | 'ù'
-                                | 'ǖ'
-                                | 'ǘ'
-                                | 'ǚ'
-                                | 'ǜ'
-                                | 'ü'
-                                | 'ń'
-                                | 'ň'
-                                | 'ǹ'
-                                | 'ḿ'
-                        )
-                })
-        })
-        .take(20)
-        .collect();
-    if tokens.is_empty() {
-        DEFAULT_WAKE_TOKENS.to_string()
-    } else {
-        tokens.join(" ")
+fn join_wake_units(units: &[String]) -> String {
+    let mut joined = String::new();
+    for unit in units {
+        let current_han = unit.chars().count() == 1 && unit.chars().next().is_some_and(is_han);
+        let previous_han = joined.chars().last().is_some_and(is_han);
+        if !joined.is_empty() && !(current_han && previous_han) {
+            joined.push(' ');
+        }
+        joined.push_str(unit);
     }
+    joined
+}
+
+/// Keep up to five units, where one Chinese character or one English word is
+/// one unit. Spaces between two Chinese characters are dropped so the stored
+/// phrase matches what pinyin-pro sees.
+fn sanitize_wake_word(raw: &str) -> Option<String> {
+    let mut units: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for character in raw.chars().take(256) {
+        if is_han(character) {
+            flush_wake_unit(&mut units, &mut current);
+            units.push(character.to_string());
+        } else if is_wake_latin(character) {
+            current.push(character);
+        } else {
+            flush_wake_unit(&mut units, &mut current);
+        }
+    }
+    flush_wake_unit(&mut units, &mut current);
+    units.truncate(MAX_WAKE_WORD_UNITS);
+    if units.is_empty() {
+        None
+    } else {
+        Some(join_wake_units(&units))
+    }
+}
+
+fn wake_word_has_english(word: &str) -> bool {
+    word.chars()
+        .any(|character| character.is_ascii_alphabetic())
+}
+
+fn wake_tokens_have_english(tokens: &str) -> bool {
+    tokens.split_whitespace().any(|token| {
+        token
+            .chars()
+            .any(|character| character.is_ascii_uppercase() || character.is_ascii_digit())
+    })
+}
+
+fn is_wake_token_char(character: char) -> bool {
+    character.is_ascii_alphanumeric()
+        || matches!(
+            character,
+            'ā' | 'á'
+                | 'ǎ'
+                | 'à'
+                | 'ē'
+                | 'é'
+                | 'ě'
+                | 'è'
+                | 'ī'
+                | 'í'
+                | 'ǐ'
+                | 'ì'
+                | 'ō'
+                | 'ó'
+                | 'ǒ'
+                | 'ò'
+                | 'ū'
+                | 'ú'
+                | 'ǔ'
+                | 'ù'
+                | 'ǖ'
+                | 'ǘ'
+                | 'ǚ'
+                | 'ǜ'
+                | 'ü'
+                | 'ń'
+                | 'ň'
+                | 'ǹ'
+                | 'ḿ'
+        )
+}
+
+fn sanitize_wake_tokens(raw: &str) -> Option<String> {
+    let mut tokens = Vec::new();
+    for token in raw.split_whitespace() {
+        if !token.chars().all(is_wake_token_char) {
+            return None;
+        }
+        tokens.push(token);
+    }
+    if tokens.is_empty() {
+        return None;
+    }
+    tokens.truncate(MAX_WAKE_TOKENS);
+    Some(tokens.join(" "))
 }
 
 /// Custom chatbox text is shown as-is: keep the user's line breaks and spaces,
@@ -426,10 +487,70 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_replaces_empty_wake_word_and_tokens() {
+    fn sanitize_resets_an_invalid_wake_token_list() {
         let mut settings = Settings {
             vr_overlay_wake_word: "abc".to_string(),
             vr_overlay_wake_tokens: "not-a-token".to_string(),
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert_eq!(settings.vr_overlay_wake_word, DEFAULT_WAKE_WORD);
+        assert_eq!(settings.vr_overlay_wake_tokens, DEFAULT_WAKE_TOKENS);
+
+        settings.vr_overlay_wake_word = "hey jarvis".to_string();
+        settings.vr_overlay_wake_tokens = "HH EY1 ???".to_string();
+        settings.sanitize();
+        assert_eq!(settings.vr_overlay_wake_word, DEFAULT_WAKE_WORD);
+        assert_eq!(settings.vr_overlay_wake_tokens, DEFAULT_WAKE_TOKENS);
+    }
+
+    #[test]
+    fn sanitize_keeps_english_wake_word_and_arpabet_tokens() {
+        let mut settings = Settings {
+            vr_overlay_wake_word: "  Hey   Jarvis ".to_string(),
+            vr_overlay_wake_tokens: " HH  EY1 JH AA1 R V AH0 S ".to_string(),
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert_eq!(settings.vr_overlay_wake_word, "Hey Jarvis");
+        assert_eq!(settings.vr_overlay_wake_tokens, "HH EY1 JH AA1 R V AH0 S");
+    }
+
+    #[test]
+    fn sanitize_keeps_mixed_chinese_and_english_wake_word() {
+        let mut settings = Settings {
+            vr_overlay_wake_word: "你 好 hey".to_string(),
+            vr_overlay_wake_tokens: "n ǐ h ǎo HH EY1".to_string(),
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert_eq!(settings.vr_overlay_wake_word, "你好 hey");
+        assert_eq!(settings.vr_overlay_wake_tokens, "n ǐ h ǎo HH EY1");
+    }
+
+    #[test]
+    fn sanitize_caps_wake_units_and_token_count() {
+        let mut settings = Settings {
+            vr_overlay_wake_word: "one two three four five six".to_string(),
+            vr_overlay_wake_tokens: (0..140)
+                .map(|index| format!("AA{index}"))
+                .collect::<Vec<_>>()
+                .join(" "),
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert_eq!(settings.vr_overlay_wake_word, "one two three four five");
+        assert_eq!(
+            settings.vr_overlay_wake_tokens.split_whitespace().count(),
+            MAX_WAKE_TOKENS
+        );
+    }
+
+    #[test]
+    fn sanitize_resets_a_mismatched_wake_pair() {
+        let mut settings = Settings {
+            vr_overlay_wake_word: "hey jarvis".to_string(),
+            vr_overlay_wake_tokens: "d à f éi y ú".to_string(),
             ..Settings::default()
         };
         settings.sanitize();

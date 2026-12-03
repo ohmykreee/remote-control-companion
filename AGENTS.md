@@ -34,7 +34,7 @@ src/                      Svelte 渲染层（本地 chrome / VR 悬浮窗）
     vr-overlay/
       VrOverlay.svelte    悬浮窗 HUD
       audio.ts            麦克风采集、预录与命令录音
-      wake-word.ts        基于 pinyin-pro 的唤醒词拼音编辑器
+      wake-word.ts        基于 pinyin-pro 与 en.phone 的中英文唤醒词编辑器
       api.ts              悬浮窗 command 契约
 src-tauri/src/
   lib.rs                  启动、窗口、插件、命令注册
@@ -56,7 +56,7 @@ src-tauri/src/
   paths.rs                portable Data 布局
   state.rs                运行时状态、桥 token
 src-tauri/assets/
-  kws/                    Sherpa-ONNX 关键词模型（“大肥鱼”）
+  kws/                    Sherpa-ONNX 关键词模型与英文发音词典
   remote_bootstrap.js     注入远端页面的麦克风 shim、状态回报、打印拦截与 API 容器
   remote_vr_api.js        暴露给 dsh-remote-control 的截图 API
 test/mock-remote.mjs      本地远控页 mock
@@ -98,6 +98,12 @@ cargo test --manifest-path src-tauri/Cargo.toml capture_openvr_smoke -- --ignore
 
 ```bash
 DSH_COMPANION_WAKE_SAMPLE=/path/to/dafeiyu.wav cargo test --manifest-path src-tauri/Cargo.toml native_wake_model_detects_sample -- --ignored
+```
+
+测试英文唤醒词时额外传入 token 和显示词（token 可用设置页生成的音素）：
+
+```bash
+DSH_COMPANION_WAKE_SAMPLE=/path/to/hey_jarvis.wav DSH_COMPANION_WAKE_TOKENS="HH EY1 JH AA1 R V AH0 S" DSH_COMPANION_WAKE_WORD="Hey Jarvis" cargo test --manifest-path src-tauri/Cargo.toml native_wake_model_detects_sample -- --ignored
 ```
 
 **不要同时运行 `pnpm dev:tauri` 和 `cargo test`/`tauri build`**：Cargo 共用 `src-tauri/target`，会互相等锁，
@@ -439,10 +445,10 @@ pnpm dlx shadcn-svelte@latest add <component> --overwrite --yes
     推送的三行显示、初始停留、逐字滚动、结尾停留和恢复原内容。
   - 已用真实远控地址验证 VR 悬浮窗：WSS 直连、语音转写、图片上传、Markdown 回答、截图按钮内预览、
     PhotoSwipe 放大、问题气泡、亮/暗主题跟随、收起/展开；悬浮窗透明、置顶、无边框。
-  - 已用本地 TTS 生成的“大肥鱼”和“你好”样本验证原生 `sherpa-onnx` KWS 命中；模型加载约 0.7 秒，
+  - 已用本地 TTS 生成的“大肥鱼”“你好”和英文样本验证原生 `sherpa-onnx` KWS 命中；模型加载约 0.7 秒，
     自定义唤醒词使用设置页生成的 token 序列。
-  - 已验证设置页 PNG/WebP（含动态 WebP）头像选择、居中裁切、恢复默认，以及唤醒词输入、
-    多音字读音下拉和自动保存；设置改动通过 `vr-overlay-settings` 同步到已打开的悬浮窗。
+  - 已验证设置页 PNG/WebP（含动态 WebP）头像选择、居中裁切、恢复默认，以及中英文唤醒词输入、
+    多音字读音下拉、英文音标显示和自动保存；设置改动通过 `vr-overlay-settings` 同步到已打开的悬浮窗。
   - 已用本地 WS 测试服务确认悬浮窗握手 UA 为 `RC-Companion VROverlay/0.1.0`、远控页仍为
     `RC-Companion/0.1.0`；悬浮窗页面的 `navigator.userAgent` 也返回同一 VROverlay 标记。
   - 已在悬浮窗 DOM 中验证：临时状态卡的 `.answer-body` 为 `overflow: hidden`，历史回答为 `auto`；
@@ -570,9 +576,11 @@ LICENSE、THIRD_PARTY_NOTICES。
 - 语音唤醒只做触发：`src-tauri/src/wake.rs` 用官方 `sherpa-onnx` Rust API 在本机做关键词匹配。
   模型沿用原有的 `preload.data` 打包格式，放在 `src-tauri/assets/kws/` 并用 `include_bytes!`
   编入程序，首次使用时解包到 `Data/Cache/KwsModel`。token 序列保存在设置
-  `vr_overlay_wake_tokens` 中，默认 `大肥鱼` = `d à f éi y ú`；设置页用 `pinyin-pro` 生成，以
-  `tokens.txt` 过滤合法的读音。每个字只暴露多音字读音选择，声母、韵母和声调由所选读音自动决定，
-  不再提供独立下拉。前端只采集 16 kHz PCM，每 100 ms 以 int16/base64 调
+  `vr_overlay_wake_tokens` 中，默认 `大肥鱼` = `d à f éi y ú`。设置页用 `pinyin-pro` 生成中文
+  读音、用同一模型包里的 `en.phone`（CMUdict 派生）生成英文 ARPAbet 音素，并用 `tokens.txt`
+  过滤合法 token。中文每个字只暴露多音字读音选择，声母、韵母和声调由所选读音自动决定；英文单词
+  只显示音标和实际音素，不提供读音选择。中文按字、英文按词计，最多 5 个单位，可中英文混用；
+  英文显示词在 `@` 后会把空格换成 `_`。前端只采集 16 kHz PCM，每 100 ms 以 int16/base64 调
   `vr_overlay_wake_audio`；命中后本地录音、按静音结束，再把 WAV 交给远控页面的转写接口。不要把唤醒词
   改成整段 ASR，也不要在唤醒后自己解析语义；不要再加回 WebAssembly KWS 或 Worker。
 - 音频由 `src/lib/vr-overlay/audio.ts` 统一采集：16 kHz AudioContext、1.2 秒预录、命令阶段约 1.1 秒静音

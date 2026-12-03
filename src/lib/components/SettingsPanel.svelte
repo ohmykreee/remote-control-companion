@@ -15,11 +15,14 @@
   import character from '../vr-overlay/character.webp';
   import {
     buildWakeEditor,
+    countWakeUnits,
     hasMultipleReadings,
+    MAX_WAKE_INPUT_CHARS,
     setSyllableReading,
     tokensForEditor,
     type WakeEditor,
-    type WakeSyllable,
+    type WakeErrorCode,
+    type WakeUnit,
   } from '../vr-overlay/wake-word';
 
   let { dialog = false }: { dialog?: boolean } = $props();
@@ -38,8 +41,10 @@
   let avatarBusy = $state(false);
   let avatarError = $state('');
   let wakeDraft = $state('');
+  let wakeBusy = $state(false);
   let wakeEditor = $state<WakeEditor | null>(null);
   let wakeError = $state('');
+  let wakeUnitCount = $derived(countWakeUnits(wakeDraft));
   let customSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let customLineCount = $derived(oscCustomText.split('\n').length);
   let customTooManyLines = $derived(customLineCount > 4);
@@ -189,12 +194,10 @@
     }
   }
 
-  function wakeWordError(): string {
-    const word = wakeDraft.trim();
-    if (!/^[\u3400-\u9fff]{1,5}$/u.test(word)) {
-      return copy.settings.screenshot.wakeWordInvalid;
-    }
-    return '';
+  function wakeErrorMessage(code: WakeErrorCode): string {
+    if (code === 'too-many') return copy.settings.screenshot.wakeWordTooMany;
+    if (code === 'unsupported') return copy.settings.screenshot.wakeWordUnsupported;
+    return copy.settings.screenshot.wakeWordInvalid;
   }
 
   function applyWakeEditor(editor: WakeEditor): void {
@@ -211,27 +214,31 @@
     }
   }
 
-  function commitWakeWord(): void {
-    const invalid = wakeWordError();
-    if (invalid) {
-      wakeError = invalid;
-      return;
-    }
+  async function commitWakeWord(): Promise<void> {
     const word = wakeDraft.trim();
-    wakeDraft = word;
-    const editor = buildWakeEditor(
-      word,
-      word === companion.settings.vr_overlay_wake_word
-        ? companion.settings.vr_overlay_wake_tokens
-        : '',
-    );
-    if (!editor) {
-      wakeError = copy.settings.screenshot.wakeWordUnsupported;
+    if (!word) {
+      wakeError = copy.settings.screenshot.wakeWordInvalid;
       wakeEditor = null;
       return;
     }
+    wakeBusy = true;
     wakeError = '';
-    applyWakeEditor(editor);
+    try {
+      const result = await buildWakeEditor(
+        word,
+        companion.settings.vr_overlay_wake_tokens,
+      );
+      if (!result.ok) {
+        wakeError = wakeErrorMessage(result.error);
+        wakeEditor = null;
+        return;
+      }
+      wakeError = '';
+      wakeDraft = result.editor.word;
+      applyWakeEditor(result.editor);
+    } finally {
+      wakeBusy = false;
+    }
   }
 
   function changeWakeReading(index: number, value: string): void {
@@ -239,13 +246,14 @@
     applyWakeEditor(setSyllableReading(wakeEditor, index, value));
   }
 
-  function readingValue(syllable: WakeSyllable): string {
-    return `${syllable.initial}${syllable.final}`;
+  function readingValue(unit: WakeUnit): string {
+    return unit.kind === 'zh' ? `${unit.initial}${unit.final}` : '';
   }
 
-  function readingOptions(syllable: WakeSyllable): string[] {
-    const options = syllable.readings.map((reading) => reading.pinyin);
-    const current = readingValue(syllable);
+  function readingOptions(unit: WakeUnit): string[] {
+    if (unit.kind !== 'zh') return [];
+    const options = unit.readings.map((reading) => reading.pinyin);
+    const current = readingValue(unit);
     return options.includes(current) ? options : [current, ...options];
   }
 
@@ -408,14 +416,21 @@
   }
 
   onMount(() => {
-    wakeDraft = companion.settings.vr_overlay_wake_word;
-    const editor = buildWakeEditor(
-      wakeDraft,
+    let disposed = false;
+    const savedWord = companion.settings.vr_overlay_wake_word;
+    wakeDraft = savedWord;
+    void buildWakeEditor(
+      savedWord,
       companion.settings.vr_overlay_wake_tokens,
-    );
-    wakeEditor = editor;
-    if (editor) applyWakeEditor(editor);
+    ).then((result) => {
+      if (disposed || !result.ok || wakeDraft.trim() !== savedWord.trim()) return;
+      wakeEditor = result.editor;
+      applyWakeEditor(result.editor);
+    });
     void loadAvatarPreview();
+    return () => {
+      disposed = true;
+    };
   });
 
   $effect(() => {
@@ -662,18 +677,18 @@
           <div class="field-block wake-config">
             <div class="field-head">
               <span class="field-title">{copy.settings.screenshot.wakeWord}</span>
-              <span class="field-value">{wakeDraft.length}/5</span>
+              <span class="field-value">{wakeUnitCount}/5</span>
             </div>
             <Input
               class="wake-word-input"
               bind:value={wakeDraft}
-              maxlength={5}
+              maxlength={MAX_WAKE_INPUT_CHARS}
               spellcheck={false}
               autocomplete="off"
               placeholder={copy.settings.screenshot.wakeWordPlaceholder}
               aria-label={copy.settings.screenshot.wakeWord}
               aria-invalid={Boolean(wakeError)}
-              onblur={commitWakeWord}
+              onblur={() => void commitWakeWord()}
               onkeydown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault();
@@ -682,44 +697,66 @@
               }}
             />
             <p class="field-hint">{copy.settings.screenshot.wakeWordHint}</p>
+            {#if wakeBusy}
+              <p class="field-hint">{copy.settings.screenshot.wakeWordPreparing}</p>
+            {/if}
             {#if wakeError}
               <p class="field-error">{wakeError}</p>
             {/if}
             {#if wakeEditor}
               <div class="wake-token-preview">
-                <span>{copy.settings.screenshot.wakeTokens}</span>
-                <code>{tokensForEditor(wakeEditor)}</code>
+                <span>
+                  {wakeEditor.hasEnglish
+                    ? copy.settings.screenshot.wakeTokensPhonemes
+                    : copy.settings.screenshot.wakeTokens}
+                </span>
+                <code title={tokensForEditor(wakeEditor)}>{tokensForEditor(wakeEditor)}</code>
               </div>
-              <div class="wake-syllables">
-                {#each wakeEditor.syllables as syllable, index (syllable.char + index)}
-                  <div class="wake-syllable">
-                    <span class="wake-char">{syllable.char}</span>
+              <div class="wake-units">
+                {#each wakeEditor.units as unit, index (unit.text + index)}
+                  <div class="wake-unit">
+                    <span
+                      class="wake-char"
+                      class:wake-word-token={unit.kind === 'en'}
+                      title={unit.text}
+                    >
+                      {unit.text}
+                    </span>
                     <div class="wake-fields">
                       <div class="wake-field">
-                        <span class="wake-field-label">{copy.settings.screenshot.wakeReading}</span>
-                        {#if hasMultipleReadings(syllable)}
-                          <Select.Root
-                            type="single"
-                            value={readingValue(syllable)}
-                            onValueChange={(value) => value && changeWakeReading(index, value)}
-                          >
-                            <Select.Trigger
-                              class="wake-select"
-                              size="sm"
-                              aria-label={`${syllable.char} ${copy.settings.screenshot.wakeReading}`}
+                        <span class="wake-field-label">
+                          {unit.kind === 'zh'
+                            ? copy.settings.screenshot.wakeReading
+                            : copy.settings.screenshot.wakePhonetic}
+                        </span>
+                        {#if unit.kind === 'zh'}
+                          {#if hasMultipleReadings(unit)}
+                            <Select.Root
+                              type="single"
+                              value={readingValue(unit)}
+                              onValueChange={(value) => value && changeWakeReading(index, value)}
                             >
-                              <Select.Value />
-                            </Select.Trigger>
-                            <Select.Content class="wake-select-content">
-                              {#each readingOptions(syllable) as reading (reading)}
-                                <Select.Item class="wake-option" value={reading} label={reading}>
-                                  {reading}
-                                </Select.Item>
-                              {/each}
-                            </Select.Content>
-                          </Select.Root>
+                              <Select.Trigger
+                                class="wake-select"
+                                size="sm"
+                                aria-label={`${unit.text} ${copy.settings.screenshot.wakeReading}`}
+                              >
+                                <Select.Value />
+                              </Select.Trigger>
+                              <Select.Content class="wake-select-content">
+                                {#each readingOptions(unit) as reading (reading)}
+                                  <Select.Item class="wake-option" value={reading} label={reading}>
+                                    {reading}
+                                  </Select.Item>
+                                {/each}
+                              </Select.Content>
+                            </Select.Root>
+                          {:else}
+                            <span class="wake-reading-static">{readingValue(unit)}</span>
+                          {/if}
                         {:else}
-                          <span class="wake-reading-static">{readingValue(syllable)}</span>
+                          <span class="wake-reading-static wake-ipa">/{unit.ipa}/</span>
+                          <code class="wake-phonemes">{unit.phonemes.join(' ')}</code>
                         {/if}
                       </div>
                     </div>
@@ -1468,14 +1505,14 @@
     white-space: nowrap;
   }
 
-  .wake-syllables {
+  .wake-units {
     display: flex;
     flex-direction: column;
     gap: 7px;
     margin-top: 8px;
   }
 
-  .wake-syllable {
+  .wake-unit {
     display: flex;
     align-items: flex-start;
     gap: 10px;
@@ -1498,6 +1535,20 @@
     color: #e7edf7;
     font-size: 16px;
     line-height: 1;
+  }
+
+  .wake-word-token {
+    display: block;
+    width: auto;
+    min-width: 27px;
+    max-width: 120px;
+    padding-inline: 7px;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 25px;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .wake-fields {
@@ -1528,6 +1579,27 @@
     background: rgb(255 255 255 / 2%);
     color: #aebbd0;
     font-size: 11.5px;
+  }
+
+  .wake-ipa {
+    display: block;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 28px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wake-phonemes {
+    max-width: 100%;
+    overflow: hidden;
+    color: #77859b;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .wake-field-label {

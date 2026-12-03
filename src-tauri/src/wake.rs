@@ -171,7 +171,9 @@ fn create_spotter(model_dir: &Path) -> Result<KeywordSpotter, String> {
 }
 
 /// The keyword list is the exact token sequence selected in settings plus the
-/// display word, matching the format used by the bundled model.
+/// display word, matching the format used by the bundled model. The model
+/// expects the display word after `@` to be free of spaces, so an English
+/// phrase is joined with underscores.
 fn keyword_line(tokens: &str, wake_word: &str) -> Result<String, String> {
     let wake_word = wake_word.trim();
     if wake_word.is_empty() {
@@ -185,10 +187,11 @@ fn keyword_line(tokens: &str, wake_word: &str) -> Result<String, String> {
         }
         normalized.push(token);
     }
-    if normalized.is_empty() || normalized.len() > 20 {
+    if normalized.is_empty() || normalized.len() > crate::settings::MAX_WAKE_TOKENS {
         return Err("wake-tokens-invalid".to_string());
     }
-    Ok(format!("{} @{}", normalized.join(" "), wake_word))
+    let display: String = wake_word.split_whitespace().collect::<Vec<_>>().join("_");
+    Ok(format!("{} @{}", normalized.join(" "), display))
 }
 
 fn kws_tokens() -> &'static HashSet<String> {
@@ -271,6 +274,14 @@ mod tests {
     }
 
     #[test]
+    fn keyword_line_accepts_arpabet_english() {
+        assert_eq!(
+            keyword_line("HH EY1 JH AA1 R V AH0 S", "Hey Jarvis").unwrap(),
+            "HH EY1 JH AA1 R V AH0 S @Hey_Jarvis"
+        );
+    }
+
+    #[test]
     #[ignore = "loads the native ONNX model and is slower than unit tests"]
     fn native_wake_model_loads_and_accepts_silence() {
         let runtime = WakeRuntime::new();
@@ -288,13 +299,20 @@ mod tests {
         let Ok(path) = std::env::var("DSH_COMPANION_WAKE_SAMPLE") else {
             return;
         };
+        let tokens = std::env::var("DSH_COMPANION_WAKE_TOKENS")
+            .unwrap_or_else(|_| "d à f éi y ú".to_string());
+        let wake_word =
+            std::env::var("DSH_COMPANION_WAKE_WORD").unwrap_or_else(|_| "大肥鱼".to_string());
         let wave = sherpa_onnx::Wave::read(&path).expect("read wake sample");
+        let mut samples = vec![0.0f32; 8_000];
+        samples.extend_from_slice(wave.samples());
+        samples.extend(std::iter::repeat_n(0.0f32, 8_000));
         let runtime = WakeRuntime::new();
         runtime.prepare().expect("wake model should load");
         let mut hit = false;
-        for chunk in wave.samples().chunks(1600) {
+        for chunk in samples.chunks(1600) {
             if runtime
-                .process("d à f éi y ú", "大肥鱼", chunk)
+                .process(&tokens, &wake_word, chunk)
                 .expect("decode wake sample")
             {
                 hit = true;
