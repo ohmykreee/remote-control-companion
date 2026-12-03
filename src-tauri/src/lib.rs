@@ -16,6 +16,7 @@ mod settings;
 mod state;
 mod vr_overlay;
 mod vrchat;
+mod wake;
 mod webview_guard;
 mod window_behavior;
 
@@ -75,6 +76,12 @@ pub fn run() {
             vr_overlay::vr_overlay_capture,
             vr_overlay::vr_overlay_set_collapsed,
             vr_overlay::vr_overlay_log,
+            vr_overlay::vr_overlay_wake_prepare,
+            vr_overlay::vr_overlay_wake_audio,
+            vr_overlay::vr_overlay_wake_reset,
+            vr_overlay::vr_overlay_avatar,
+            vr_overlay::vr_overlay_set_avatar,
+            vr_overlay::vr_overlay_clear_avatar,
         ])
         .setup(|app| {
             paths::ensure_data_dirs()

@@ -5,6 +5,7 @@
 //! uses the remote quick-question HTTP endpoints for speech and image uploads.
 //! It must never inject anything into the remote page.
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -12,10 +13,13 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tauri::webview::PermissionResponse;
 use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::header::{HeaderValue, USER_AGENT};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::capture;
@@ -30,18 +34,25 @@ const STATUS_EVENT: &str = "vr-overlay-status";
 const SETTINGS_EVENT: &str = "vr-overlay-settings";
 const SETTING_EVENT: &str = "vr-overlay-setting";
 const THEME_EVENT: &str = "vr-overlay-theme";
+const ACCENT_EVENT: &str = "vr-overlay-accent";
 
 const OVERLAY_WIDTH: f64 = 340.0;
 const OVERLAY_HEIGHT: f64 = 500.0;
-const COLLAPSED_SIZE: f64 = 64.0;
-/// The center of the main bottom button, measured from the window bottom.
-const BOTTOM_BUTTON_CENTER: f64 = 38.0;
+/// Keep the overlay away from the work-area edges.
+const OVERLAY_MARGIN: f64 = 32.0;
 const MAX_QUESTION_CHARS: usize = 4000;
 const MAX_AUDIO_BYTES: usize = 8 * 1024 * 1024;
+const MAX_AVATAR_BYTES: usize = 8 * 1024 * 1024;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const WS_HEARTBEAT: Duration = Duration::from_secs(30);
 const WS_STALE_AFTER: Duration = Duration::from_secs(70);
+
+/// The remote page identifies the standalone overlay by this marker instead of
+/// the browser User-Agent used by the main remote WebView.
+fn overlay_user_agent() -> String {
+    format!("RC-Companion VROverlay/{}", env!("CARGO_PKG_VERSION"))
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct OverlayError {
@@ -112,6 +123,10 @@ pub struct OverlayBootstrap {
     pub reduce_motion: bool,
     pub microphone_label: String,
     pub delay_vr_capture: bool,
+    pub wake_word: String,
+    pub wake_tokens: String,
+    pub avatar: String,
+    pub accent: String,
     pub status: OverlayStatus,
 }
 
@@ -130,6 +145,9 @@ struct OverlaySettingsPayload {
     reduce_motion: bool,
     microphone_label: String,
     delay_vr_capture: bool,
+    wake_word: String,
+    wake_tokens: String,
+    avatar: String,
 }
 
 #[derive(Default)]
@@ -142,9 +160,11 @@ struct Connection {
 pub struct VrOverlay {
     status: Mutex<OverlayStatus>,
     theme: Mutex<String>,
+    accent: Mutex<String>,
     collapsed: Mutex<bool>,
     connection: Mutex<Connection>,
     sync_lock: Mutex<()>,
+    wake: crate::wake::WakeRuntime,
 }
 
 impl Default for VrOverlay {
@@ -158,9 +178,11 @@ impl VrOverlay {
         Self {
             status: Mutex::new(OverlayStatus::default()),
             theme: Mutex::new("dark".to_string()),
+            accent: Mutex::new(String::new()),
             collapsed: Mutex::new(false),
             connection: Mutex::new(Connection::default()),
             sync_lock: Mutex::new(()),
+            wake: crate::wake::WakeRuntime::new(),
         }
     }
 
@@ -173,6 +195,13 @@ impl VrOverlay {
 
     fn theme(&self) -> String {
         self.theme
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn accent(&self) -> String {
+        self.accent
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
@@ -308,6 +337,40 @@ pub fn set_theme(app: &AppHandle, theme: &str) {
     }
 }
 
+/// Follow the remote page's accent color in the standalone overlay.
+pub fn set_accent(app: &AppHandle, accent: &str) {
+    let next = sanitize_accent(accent);
+    let overlay = overlay(app);
+    let changed = {
+        let mut current = overlay
+            .accent
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if current.as_str() == next {
+            false
+        } else {
+            *current = next.clone();
+            true
+        }
+    };
+    if changed {
+        let _ = app.emit(ACCENT_EVENT, next);
+    }
+}
+
+fn sanitize_accent(raw: &str) -> String {
+    let value = raw.trim();
+    let Some(hex) = value.strip_prefix('#') else {
+        return String::new();
+    };
+    if matches!(hex.len(), 3 | 6 | 8) && hex.chars().all(|character| character.is_ascii_hexdigit())
+    {
+        format!("#{}", hex.to_ascii_lowercase())
+    } else {
+        String::new()
+    }
+}
+
 /// Open or close the overlay and keep its WebSocket in sync with the active
 /// remote page. Safe to call after any settings/remote change; unrelated calls
 /// do nothing.
@@ -357,6 +420,7 @@ fn ensure_window(app: &AppHandle) -> Result<(), String> {
     let data_dir = paths::cache_dir().join("Webview").join("vr-overlay");
     std::fs::create_dir_all(&data_dir)
         .map_err(|error| format!("无法创建悬浮窗缓存目录（{error}）。"))?;
+    let overlay_ua = overlay_user_agent();
 
     let builder =
         WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::App("overlay.html".into()))
@@ -372,6 +436,7 @@ fn ensure_window(app: &AppHandle) -> Result<(), String> {
             .skip_taskbar(true)
             .focused(false)
             .visible(false)
+            .user_agent(&overlay_ua)
             .background_color(Color(0, 0, 0, 0))
             .data_directory(data_dir)
             .on_permission_request(|_, _| PermissionResponse::Allow)
@@ -421,7 +486,7 @@ fn position_window(app: &AppHandle, window: &WebviewWindow) {
     let scale = monitor.scale_factor();
     let width = (OVERLAY_WIDTH * scale).round() as i32;
     let height = (OVERLAY_HEIGHT * scale).round() as i32;
-    let margin = (32.0 * scale).round() as i32;
+    let margin = (OVERLAY_MARGIN * scale).round() as i32;
     let x = work.position.x + work.size.width as i32 - width - margin;
     let y = work.position.y + work.size.height as i32 - height - margin;
     let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
@@ -429,6 +494,7 @@ fn position_window(app: &AppHandle, window: &WebviewWindow) {
 
 fn close_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        overlay(app).wake.shutdown();
         let _ = window.destroy();
         logging::info("VR 悬浮窗已关闭");
     }
@@ -533,7 +599,24 @@ async fn run_connection(
 ) {
     let mut retry_seconds = 1u64;
     loop {
-        match tokio_tungstenite::connect_async(&target.ws_url).await {
+        let mut request = match target.ws_url.clone().into_client_request() {
+            Ok(request) => request,
+            Err(error) => {
+                logging::warn(&format!("VR 悬浮窗连接请求无效: {error}"));
+                tokio::time::sleep(Duration::from_secs(retry_seconds)).await;
+                retry_seconds = (retry_seconds * 2).min(10);
+                continue;
+            }
+        };
+        match HeaderValue::from_str(&overlay_user_agent()) {
+            Ok(value) => {
+                request.headers_mut().insert(USER_AGENT, value);
+            }
+            Err(error) => {
+                logging::warn(&format!("VR 悬浮窗 User-Agent 无效: {error}"));
+            }
+        }
+        match tokio_tungstenite::connect_async(request).await {
             Ok((websocket, _response)) => {
                 retry_seconds = 1;
                 logging::info("VR 悬浮窗已连接远控页面");
@@ -659,6 +742,24 @@ fn handle_server_text(app: &AppHandle, text: &str) {
         return;
     };
 
+    // `welcome` carries the console settings under `settings`; later
+    // `settings` pushes put the same payload under `data`. Both contain the
+    // effective theme and page accent. The overlay uses the accent for its
+    // microphone level fill.
+    let remote_settings = if kind == "settings" {
+        frame.get("data").or_else(|| frame.get("settings"))
+    } else {
+        frame.get("settings")
+    };
+    if let Some(settings) = remote_settings {
+        if let Some(theme) = settings.get("theme").and_then(Value::as_str) {
+            set_theme(app, theme);
+        }
+        if let Some(accent) = settings.get("pageThemeColor").and_then(Value::as_str) {
+            set_accent(app, accent);
+        }
+    }
+
     match kind {
         "welcome" => {
             overlay(app).update(app, |status| {
@@ -679,7 +780,7 @@ fn handle_server_text(app: &AppHandle, text: &str) {
             });
         }
         "settings" => {
-            if let Some(settings) = frame.get("settings") {
+            if let Some(settings) = frame.get("data").or_else(|| frame.get("settings")) {
                 overlay(app).update(app, |status| apply_quickqa_settings(status, settings));
             }
         }
@@ -822,6 +923,10 @@ pub fn get_vr_overlay_state(app: AppHandle) -> OverlayBootstrap {
         reduce_motion: settings.reduce_motion,
         microphone_label: settings.microphone_label,
         delay_vr_capture: settings.delay_vr_capture,
+        wake_word: settings.vr_overlay_wake_word,
+        wake_tokens: settings.vr_overlay_wake_tokens,
+        avatar: settings.vr_overlay_avatar,
+        accent: overlay(&app).accent(),
         status: overlay(&app).status(),
     }
 }
@@ -1051,69 +1156,114 @@ pub async fn vr_overlay_capture(app: AppHandle) -> Result<OverlayCapture, Overla
 #[tauri::command]
 pub fn vr_overlay_set_collapsed(app: AppHandle, collapsed: bool) -> Result<(), OverlayError> {
     let overlay = overlay(&app);
-    {
-        let state = overlay
-            .collapsed
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if *state == collapsed {
-            return Ok(());
-        }
+    let mut state = overlay
+        .collapsed
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *state == collapsed {
+        return Ok(());
     }
-
-    let window = app
-        .get_webview_window(WINDOW_LABEL)
-        .ok_or_else(|| OverlayError::new("window-missing", "VR 悬浮窗没有准备好。"))?;
-    let scale = window.scale_factor().map_err(|error| {
-        OverlayError::new("resize-failed", format!("无法读取缩放比例（{error}）。"))
-    })?;
-    let position = window.outer_position().map_err(|error| {
-        OverlayError::new("resize-failed", format!("无法读取窗口位置（{error}）。"))
-    })?;
-    let size = window.outer_size().map_err(|error| {
-        OverlayError::new("resize-failed", format!("无法读取窗口尺寸（{error}）。"))
-    })?;
-
-    let button_center_x = position.x as f64 + size.width as f64 / 2.0;
-    let button_center_y = if collapsed {
-        position.y as f64 + size.height as f64 - BOTTOM_BUTTON_CENTER * scale
-    } else {
-        position.y as f64 + size.height as f64 / 2.0
-    };
-    let (width, height) = if collapsed {
-        (COLLAPSED_SIZE, COLLAPSED_SIZE)
-    } else {
-        (OVERLAY_WIDTH, OVERLAY_HEIGHT)
-    };
-    let next_x = button_center_x - width * scale / 2.0;
-    let next_y = if collapsed {
-        button_center_y - height * scale / 2.0
-    } else {
-        button_center_y - (height - BOTTOM_BUTTON_CENTER) * scale
-    };
-
-    window
-        .set_size(tauri::LogicalSize::new(width, height))
-        .map_err(|error| {
-            OverlayError::new("resize-failed", format!("无法调整悬浮窗尺寸（{error}）。"))
-        })?;
-    window
-        .set_position(tauri::PhysicalPosition::new(
-            next_x.round() as i32,
-            next_y.round() as i32,
-        ))
-        .map_err(|error| {
-            OverlayError::new("resize-failed", format!("无法调整悬浮窗位置（{error}）。"))
-        })?;
-    if let Ok(mut state) = overlay.collapsed.lock() {
-        *state = collapsed;
-    }
+    *state = collapsed;
+    drop(state);
     logging::info(if collapsed {
-        "VR 悬浮窗已收起"
+        "VR 悬浮窗已收起（窗口尺寸保持不变）"
     } else {
         "VR 悬浮窗已展开"
     });
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OverlayAvatar {
+    pub filename: String,
+    pub data_url: String,
+}
+
+#[tauri::command]
+pub async fn vr_overlay_wake_prepare(app: AppHandle) -> Result<(), OverlayError> {
+    let overlay = overlay(&app);
+    tauri::async_runtime::spawn_blocking(move || overlay.wake.prepare())
+        .await
+        .map_err(|error| {
+            OverlayError::new(
+                "wake-model-failed",
+                format!("唤醒词准备任务中断（{error}）。"),
+            )
+        })?
+        .map_err(|code| {
+            logging::warn(&format!("唤醒词模型加载失败: {code}"));
+            OverlayError::new(&code, "唤醒词模型未能加载，请重试；长按麦克风仍可说话。")
+        })
+}
+
+#[tauri::command]
+pub async fn vr_overlay_wake_audio(app: AppHandle, audio: String) -> Result<bool, OverlayError> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(audio.as_bytes())
+        .map_err(|_| OverlayError::new("invalid-audio", "唤醒音频无效。"))?;
+    if bytes.is_empty() || bytes.len() % 2 != 0 || bytes.len() > 512 * 1024 {
+        return Err(OverlayError::new("invalid-audio", "唤醒音频长度无效。"));
+    }
+    let samples: Vec<f32> = bytes
+        .chunks_exact(2)
+        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0)
+        .collect();
+    let settings = current_settings(&app);
+    let overlay = overlay(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        overlay.wake.process(
+            &settings.vr_overlay_wake_tokens,
+            &settings.vr_overlay_wake_word,
+            &samples,
+        )
+    })
+    .await
+    .map_err(|error| {
+        OverlayError::new(
+            "wake-model-failed",
+            format!("唤醒词识别任务中断（{error}）。"),
+        )
+    })?
+    .map_err(|code| OverlayError::new(&code, "唤醒词识别暂不可用。"))
+}
+
+#[tauri::command]
+pub fn vr_overlay_wake_reset(app: AppHandle) {
+    overlay(&app).wake.reset();
+}
+
+#[tauri::command]
+pub fn vr_overlay_avatar(app: AppHandle) -> Option<String> {
+    let settings = current_settings(&app);
+    read_avatar_data_url(&settings.vr_overlay_avatar)
+}
+
+#[tauri::command]
+pub async fn vr_overlay_set_avatar(
+    app: AppHandle,
+    data: String,
+) -> Result<OverlayAvatar, OverlayError> {
+    let (bytes, extension) = decode_avatar_data_url(&data)?;
+    tauri::async_runtime::spawn_blocking(move || save_avatar(&app, &bytes, extension))
+        .await
+        .map_err(|error| {
+            OverlayError::new(
+                "avatar-save-failed",
+                format!("头像保存任务中断（{error}）。"),
+            )
+        })?
+}
+
+#[tauri::command]
+pub async fn vr_overlay_clear_avatar(app: AppHandle) -> Result<(), OverlayError> {
+    tauri::async_runtime::spawn_blocking(move || clear_avatar(&app))
+        .await
+        .map_err(|error| {
+            OverlayError::new(
+                "avatar-save-failed",
+                format!("头像清除任务中断（{error}）。"),
+            )
+        })?
 }
 
 #[tauri::command]
@@ -1129,6 +1279,9 @@ pub fn emit_settings(app: &AppHandle) {
         reduce_motion: settings.reduce_motion,
         microphone_label: settings.microphone_label,
         delay_vr_capture: settings.delay_vr_capture,
+        wake_word: settings.vr_overlay_wake_word,
+        wake_tokens: settings.vr_overlay_wake_tokens,
+        avatar: settings.vr_overlay_avatar,
     };
     let _ = app.emit(SETTINGS_EVENT, payload);
 }
@@ -1151,6 +1304,184 @@ fn close_by_user(app: &AppHandle) -> Result<(), OverlayError> {
         logging::info("VR 悬浮窗被用户关闭，已同时关闭设置项");
     }
     saved.map_err(|message| OverlayError::new("save-failed", message))
+}
+
+fn avatar_dir() -> PathBuf {
+    paths::data_dir().join("Overlay")
+}
+
+fn decode_avatar_data_url(data: &str) -> Result<(Vec<u8>, &'static str), OverlayError> {
+    let (header, payload) = data
+        .split_once(',')
+        .ok_or_else(|| OverlayError::new("avatar-invalid", "图片内容无效，请重新选择。"))?;
+    let (extension, expected_magic) = match header {
+        "data:image/png;base64" => ("png", &b"\x89PNG\r\n\x1a\n"[..]),
+        "data:image/webp;base64" => ("webp", &b"RIFF"[..]),
+        _ => {
+            return Err(OverlayError::new(
+                "avatar-type",
+                "请选择 PNG 或 WebP 图片。",
+            ))
+        }
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload.as_bytes())
+        .map_err(|_| OverlayError::new("avatar-invalid", "图片内容无效，请重新选择。"))?;
+    if bytes.is_empty() {
+        return Err(OverlayError::new(
+            "avatar-invalid",
+            "图片内容为空，请重新选择。",
+        ));
+    }
+    if bytes.len() > MAX_AVATAR_BYTES {
+        return Err(OverlayError::new(
+            "avatar-too-large",
+            "图片太大，请选择小于 8 MB 的图片。",
+        ));
+    }
+    if !bytes.starts_with(expected_magic)
+        || (extension == "webp" && bytes.get(8..12).is_none_or(|magic| magic != b"WEBP"))
+    {
+        return Err(OverlayError::new(
+            "avatar-invalid",
+            "图片格式与扩展名不一致，请重新选择。",
+        ));
+    }
+    Ok((bytes, extension))
+}
+
+fn avatar_file_name(bytes: &[u8], extension: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let hash = format!("{:x}", hasher.finalize());
+    format!("avatar-{}.{}", &hash[..16], extension)
+}
+
+fn save_avatar(
+    app: &AppHandle,
+    bytes: &[u8],
+    extension: &'static str,
+) -> Result<OverlayAvatar, OverlayError> {
+    let dir = avatar_dir();
+    std::fs::create_dir_all(&dir).map_err(|error| {
+        OverlayError::new(
+            "avatar-save-failed",
+            format!("无法创建头像目录（{error}）。"),
+        )
+    })?;
+    let filename = avatar_file_name(bytes, extension);
+    let path = dir.join(&filename);
+    std::fs::write(&path, bytes).map_err(|error| {
+        OverlayError::new("avatar-save-failed", format!("无法保存头像（{error}）。"))
+    })?;
+
+    let (next_settings, previous) = {
+        let state = app.state::<AppState>();
+        let mut runtime = state
+            .runtime
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = runtime.settings.vr_overlay_avatar.clone();
+        runtime.settings.vr_overlay_avatar = filename.clone();
+        runtime.settings.sanitize();
+        (runtime.settings.clone(), previous)
+    };
+    if let Err(message) = settings::save(&next_settings) {
+        let state = app.state::<AppState>();
+        let mut runtime = state
+            .runtime
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        runtime.settings.vr_overlay_avatar = previous.clone();
+        let _ = std::fs::remove_file(&path);
+        return Err(OverlayError::new("avatar-save-failed", message));
+    }
+    remove_old_avatars(&dir, &filename);
+    if !previous.is_empty() && previous != filename {
+        let _ = std::fs::remove_file(dir.join(previous));
+    }
+    let data_url = avatar_data_url(bytes, extension);
+    emit_settings(app);
+    logging::info("VR 悬浮窗头像已更新");
+    Ok(OverlayAvatar { filename, data_url })
+}
+
+fn clear_avatar(app: &AppHandle) -> Result<(), OverlayError> {
+    let (next_settings, previous) = {
+        let state = app.state::<AppState>();
+        let mut runtime = state
+            .runtime
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = runtime.settings.vr_overlay_avatar.clone();
+        runtime.settings.vr_overlay_avatar.clear();
+        runtime.settings.sanitize();
+        (runtime.settings.clone(), previous)
+    };
+    if let Err(message) = settings::save(&next_settings) {
+        let state = app.state::<AppState>();
+        let mut runtime = state
+            .runtime
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        runtime.settings.vr_overlay_avatar = previous.clone();
+        return Err(OverlayError::new("avatar-save-failed", message));
+    }
+    if !previous.is_empty() {
+        let _ = std::fs::remove_file(avatar_dir().join(previous));
+    }
+    emit_settings(app);
+    logging::info("VR 悬浮窗头像已恢复默认");
+    Ok(())
+}
+
+fn remove_old_avatars(dir: &std::path::Path, keep: &str) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name != keep
+            && name.starts_with("avatar-")
+            && (name.ends_with(".png") || name.ends_with(".webp"))
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn read_avatar_data_url(filename: &str) -> Option<String> {
+    if filename.is_empty() || crate::settings::sanitize_avatar_name(filename) != filename {
+        return None;
+    }
+    let path = avatar_dir().join(filename);
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.is_empty() || bytes.len() > MAX_AVATAR_BYTES {
+        return None;
+    }
+    let extension = if filename.ends_with(".webp") {
+        "webp"
+    } else if filename.ends_with(".png") {
+        "png"
+    } else {
+        return None;
+    };
+    Some(avatar_data_url(&bytes, extension))
+}
+
+fn avatar_data_url(bytes: &[u8], extension: &str) -> String {
+    let mime = if extension == "webp" {
+        "image/webp"
+    } else {
+        "image/png"
+    };
+    format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
 }
 
 fn make_preview(png: &[u8]) -> Result<(String, String, u32, u32), String> {
@@ -1193,6 +1524,7 @@ async fn post_json(
     let url = target.api_url(path);
     let client = reqwest::Client::builder()
         .no_proxy()
+        .user_agent(overlay_user_agent())
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(HTTP_TIMEOUT)
         .build()
@@ -1290,6 +1622,16 @@ mod tests {
             Some("Abc-123_x".to_string())
         );
         assert!(validate_image_id(Some("bad/id".to_string())).is_err());
+    }
+
+    #[test]
+    fn accent_validation_accepts_hex_and_rejects_other_values() {
+        assert_eq!(sanitize_accent("#ABC"), "#abc");
+        assert_eq!(sanitize_accent(" #112233 "), "#112233");
+        assert_eq!(sanitize_accent("#11223344"), "#11223344");
+        assert_eq!(sanitize_accent("red"), "");
+        assert_eq!(sanitize_accent("rgb(1,2,3)"), "");
+        assert_eq!(sanitize_accent("#12345"), "");
     }
 
     #[test]

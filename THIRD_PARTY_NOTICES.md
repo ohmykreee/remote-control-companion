@@ -37,16 +37,19 @@ The camera-shutter sound in `capture-countdown.wav` is
 
 ## VR overlay
 
-- `@sherpaw/kws` and its Sherpa-ONNX WebAssembly runtime: Apache-2.0
-  (<https://github.com/sumimakito/sherpaw>).
+- The official Sherpa-ONNX Rust API and native runtime: Apache-2.0
+  (<https://github.com/k2-fsa/sherpa-onnx>).
+- ONNX Runtime, linked by Sherpa-ONNX: MIT
+  (<https://github.com/microsoft/onnxruntime>).
 - The bundled keyword-spotting model
   `sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20` is Apache-2.0, packaged by
   Moeru AI from the upstream k2-fsa/sherpa-onnx release
   (<https://huggingface.co/moeru-ai/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20>).
-  See `public/kws/LICENSE` for the model license.
+  See `src-tauri/assets/kws/LICENSE` for the model license.
+- pinyin-pro: MIT (<https://github.com/zh-lx/pinyin-pro>).
 - PhotoSwipe: MIT (<https://photoswipe.com>).
 - marked: MIT (<https://github.com/markedjs/marked>).
 - DOMPurify: Apache-2.0 OR MPL-2.0
   (<https://github.com/cure53/DOMPurify>).
-- The VR overlay character illustration (`src/lib/vr-overlay/character.png`)
+- The VR overlay character illustration (`src/lib/vr-overlay/character.webp`)
   was supplied by the project owner for use in this application.

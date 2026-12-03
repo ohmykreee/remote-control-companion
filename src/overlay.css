@@ -45,8 +45,7 @@ body.vr-overlay-page {
    ------------------------------------------------------------------------- */
 
 .vr-overlay-page .overlay-root {
-  --avatar-ring-inner: rgb(255 255 255 / 68%);
-  --avatar-ring-outer: rgb(0 0 0 / 46%);
+  --avatar-ring: rgb(255 255 255 / 72%);
   width: 100%;
   height: 100%;
   box-sizing: border-box;
@@ -74,17 +73,15 @@ body.vr-overlay-page {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgb(94 104 124 / 42%) transparent;
+  /* The HUD is scrolled by wheel/touch in VR; a hidden scrollbar avoids the
+     layout jump and the show/hide flicker when a status card is inserted. */
+  scrollbar-width: none;
 }
 
 .vr-overlay-page .hud-viewport::-webkit-scrollbar {
-  width: 5px;
-}
-
-.vr-overlay-page .hud-viewport::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: rgb(94 104 124 / 42%);
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .vr-overlay-page .hud-stack {
@@ -131,6 +128,7 @@ body.vr-overlay-page {
 
 .vr-overlay-page .answer-card {
   max-height: 226px;
+  min-height: 64px;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -160,6 +158,13 @@ body.vr-overlay-page {
   padding-right: 2px;
 }
 
+/* The transient status/error card must never scroll: its content changes while
+   the spinner runs. Historical answer cards keep their own scrollbar. */
+.vr-overlay-page .answer-card.transient,
+.vr-overlay-page .answer-card.transient .answer-body {
+  overflow: hidden;
+}
+
 .vr-overlay-page .answer-text {
   margin: 0;
   font-size: 13.5px;
@@ -176,8 +181,14 @@ body.vr-overlay-page {
   line-height: 1.5;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
+  text-align: center;
   user-select: none;
+}
+
+.vr-overlay-page .answer-card.error .answer-text {
+  text-align: center;
 }
 
 .vr-overlay-page .answer-text.error-text {
@@ -278,6 +289,7 @@ body.vr-overlay-page {
   line-height: 1.35;
   letter-spacing: 0.015em;
   text-align: center;
+  overflow: hidden;
   box-shadow: 0 9px 22px rgb(0 0 0 / 24%);
   backdrop-filter: blur(18px) saturate(1.1);
 }
@@ -330,13 +342,10 @@ body.vr-overlay-page {
   box-sizing: border-box;
   border-radius: 999px;
   overflow: hidden;
-  /* The inner/outer halves of the single local theme ring. */
-  border: 4px solid var(--avatar-ring-inner);
-  /* The PNG has a transparent background; only the frame is painted. */
+  /* One translucent local theme ring, matching the HUD buttons. */
+  border: 4px solid var(--avatar-ring);
   background: transparent;
-  box-shadow:
-    0 0 0 4px var(--avatar-ring-outer),
-    0 16px 36px rgb(0 0 0 / 38%);
+  box-shadow: 0 16px 36px rgb(0 0 0 / 38%);
 }
 
 .vr-overlay-page .avatar-disc img {
@@ -344,17 +353,17 @@ body.vr-overlay-page {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 46%;
+  object-position: 50% 50%;
   pointer-events: none;
-  filter: drop-shadow(0 6px 11px rgb(0 0 0 / 30%));
+  /* The built-in art is already color-graded; a CSS filter forces an extra
+     raster pass and makes the small disc look softer. */
+  image-rendering: auto;
   -webkit-user-drag: none;
 }
 
 .vr-overlay-page .avatar-shell.capturing .avatar-disc {
   border-color: rgb(255 220 224 / 78%);
-  box-shadow:
-    0 0 0 4px var(--avatar-ring-outer),
-    0 16px 36px rgb(0 0 0 / 38%);
+  box-shadow: 0 16px 36px rgb(0 0 0 / 38%);
 }
 
 
@@ -605,11 +614,9 @@ body.vr-overlay-page {
   max-height: 118px;
 }
 
-/* Transparent character interior: the supplied PNG has an alpha channel, so
-   only the black/white frame and the scene behind it remain. */
-.vr-overlay-page .avatar-disc img {
-  transform: scale(1.07);
-}
+/* The supplied character has a transparent background and a nearly square
+   frame, so centered cover keeps the face and ring visible. Custom images use
+   the same crop. */
 
 /* -------------------------------------------------------------------------
    Refined overlay controls
@@ -672,6 +679,7 @@ body.vr-overlay-page {
   letter-spacing: 0.005em;
   text-align: left;
   overflow-wrap: anywhere;
+  overflow: hidden;
   user-select: text;
   box-shadow: 0 8px 20px rgb(0 0 0 / 18%);
   backdrop-filter: blur(16px) saturate(1.08);
@@ -685,31 +693,15 @@ body.vr-overlay-page {
   pointer-events: none;
   opacity: 0;
   transform: scale(0.86);
-  /* A filled green level disc, not a ring. */
-  background: rgb(34 197 94 / 34%);
+  /* A filled level disc using the host page's accent, not a ring. */
+  background: rgb(125 150 255 / 20%);
+  background: color-mix(in srgb, var(--avatar-accent) 20%, transparent);
   transition: opacity 140ms ease-out, transform 140ms ease-out;
 }
 
 .vr-overlay-page .avatar-shell.capturing .avatar-level-fill {
   opacity: calc(0.16 + var(--level) * 0.52);
   transform: scale(calc(0.92 + var(--level) * 0.2));
-}
-
-.vr-overlay-page .avatar-shell.speaking .avatar-level-fill {
-  opacity: 0.5;
-  animation: vr-speak-level 1.15s ease-in-out infinite;
-}
-
-@keyframes vr-speak-level {
-  0%,
-  100% {
-    opacity: 0.24;
-    transform: scale(0.92);
-  }
-  50% {
-    opacity: 0.62;
-    transform: scale(1.06);
-  }
 }
 
 .vr-overlay-page .cancel-float-wrap {
@@ -798,17 +790,21 @@ body.vr-overlay-page {
    ------------------------------------------------------------------------- */
 
 .vr-overlay-page .overlay-root.collapsed {
-  justify-content: center;
-  align-items: center;
-  padding: 8px;
+  position: relative;
 }
 
+/* Keep the toggle exactly where the expanded bottom button sits. The window
+   itself never changes size; only the HUD elements are hidden. */
 .vr-overlay-page .collapsed-control {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 48px;
   height: 48px;
+  transform: translateX(-50%);
 }
 
 .vr-overlay-page .collapsed-toggle {
@@ -974,14 +970,5 @@ body.vr-overlay-page {
 
 /* The single character ring also has a dark/light variant. */
 .vr-overlay-page .overlay-root.theme-dark {
-  --avatar-ring-inner: rgb(0 0 0 / 64%);
-  --avatar-ring-outer: rgb(255 255 255 / 56%);
-}
-
-.vr-overlay-page .theme-dark .hud-viewport {
-  scrollbar-color: rgb(255 255 255 / 20%) transparent;
-}
-
-.vr-overlay-page .theme-dark .hud-viewport::-webkit-scrollbar-thumb {
-  background: rgb(255 255 255 / 20%);
+  --avatar-ring: rgb(0 0 0 / 68%);
 }

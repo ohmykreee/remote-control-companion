@@ -31,6 +31,11 @@ src/                      Svelte 渲染层（本地 chrome / VR 悬浮窗）
       MicrophonePanel.svelte
       AboutDialog.svelte
       ui/                 shadcn-svelte 官方组件（不要手写替代）
+    vr-overlay/
+      VrOverlay.svelte    悬浮窗 HUD
+      audio.ts            麦克风采集、预录与命令录音
+      wake-word.ts        基于 pinyin-pro 的唤醒词拼音编辑器
+      api.ts              悬浮窗 command 契约
 src-tauri/src/
   lib.rs                  启动、窗口、插件、命令注册
   commands.rs             IPC 命令；会操作 WebView 的命令必须避开主线程死锁
@@ -47,13 +52,14 @@ src-tauri/src/
   capture.rs              OpenVR 截图、3 秒提示音
   bridge.rs               仅回环的 WebSocket 截图桥
   vr_overlay.rs           独立 VR 悬浮窗、远控 WS 客户端与语音/截图上传
+  wake.rs                 原生 Sherpa-ONNX 唤醒词检测
   paths.rs                portable Data 布局
   state.rs                运行时状态、桥 token
-assets/
+src-tauri/assets/
+  kws/                    Sherpa-ONNX 关键词模型（“大肥鱼”）
   remote_bootstrap.js     注入远端页面的麦克风 shim、状态回报、打印拦截与 API 容器
   remote_vr_api.js        暴露给 dsh-remote-control 的截图 API
 test/mock-remote.mjs      本地远控页 mock
-public/kws/               Sherpa-ONNX 关键词模型（“大肥鱼”）
 overlay.html              悬浮窗页面入口
 scripts/                  开发期 CDP 辅助脚本、便携打包
 ```
@@ -86,6 +92,12 @@ pnpm run test:rust:windows   # 需要显式 Windows amd64 时使用
 
 ```bash
 cargo test --manifest-path src-tauri/Cargo.toml capture_openvr_smoke -- --ignored --nocapture
+```
+
+原生唤醒词识别冒烟测试（ignored by default；需要一段 16 kHz 的“大肥鱼”样本）：
+
+```bash
+DSH_COMPANION_WAKE_SAMPLE=/path/to/dafeiyu.wav cargo test --manifest-path src-tauri/Cargo.toml native_wake_model_detects_sample -- --ignored
 ```
 
 **不要同时运行 `pnpm dev:tauri` 和 `cargo test`/`tauri build`**：Cargo 共用 `src-tauri/target`，会互相等锁，
@@ -349,6 +361,8 @@ Data/
   Logs/session.log
   Cache/Webview/...
   Cache/VRScreenshots/...
+  Cache/KwsModel/...       # 首次使用唤醒词时解包
+  Overlay/avatar-*.png|webp
 ```
 
 - 开发时 `app_root` 找包含 `package.json` 和 `src-tauri` 的祖先目录；发行版则用 exe 所在目录。
@@ -425,7 +439,16 @@ pnpm dlx shadcn-svelte@latest add <component> --overwrite --yes
     推送的三行显示、初始停留、逐字滚动、结尾停留和恢复原内容。
   - 已用真实远控地址验证 VR 悬浮窗：WSS 直连、语音转写、图片上传、Markdown 回答、截图按钮内预览、
     PhotoSwipe 放大、问题气泡、亮/暗主题跟随、收起/展开；悬浮窗透明、置顶、无边框。
-  - 已用本地 TTS 生成的“大肥鱼”样本验证 Sherpa-ONNX 关键词命中；应用内 KWS 使用同一组 token。
+  - 已用本地 TTS 生成的“大肥鱼”和“你好”样本验证原生 `sherpa-onnx` KWS 命中；模型加载约 0.7 秒，
+    自定义唤醒词使用设置页生成的 token 序列。
+  - 已验证设置页 PNG/WebP（含动态 WebP）头像选择、居中裁切、恢复默认，以及唤醒词输入、
+    多音字读音下拉和自动保存；设置改动通过 `vr-overlay-settings` 同步到已打开的悬浮窗。
+  - 已用本地 WS 测试服务确认悬浮窗握手 UA 为 `RC-Companion VROverlay/0.1.0`、远控页仍为
+    `RC-Companion/0.1.0`；悬浮窗页面的 `navigator.userAgent` 也返回同一 VROverlay 标记。
+  - 已在悬浮窗 DOM 中验证：临时状态卡的 `.answer-body` 为 `overflow: hidden`，历史回答为 `auto`；
+    `.hud-viewport` 为 `scrollbar-width: none`。
+  - 已验证收起/展开只隐藏 HUD 内容：窗口始终保持 340×500、屏幕坐标不变，收起后的按钮矩形与展开时
+    的底部按钮完全一致（146,438,48×48）。
   - 已验证覆盖层不再截取远控画面：WebView2 的截图/录屏都要等下一帧，静止页面实测 1.5s（布局切换仅约 20ms），
     因此菜单改为直接使用深色背景，打开耗时降到约 20ms；chrome WebView 撑满窗口时的一帧白闪由
     `background_color = #0d1118` 消除。此前基于 `Page.startScreencast` 的模糊垫底（约 8–15ms）在页面
@@ -524,9 +547,10 @@ LICENSE、THIRD_PARTY_NOTICES。
 - 设置字段 `vr_overlay_enabled` 与 `replace_clipboard_with_vr` 同时为真、且远控页面已连接时，
   `vr_overlay::sync()` 创建 `label = "vr-overlay"` 的顶层 WebView（`overlay.html`），透明、无边框、置顶、
   跳过任务栏、禁止缩放，默认放在主屏右下角。它加载本地页面，不加载远控页面。
-- 中间按钮是**收起/展开**，不是关闭，也不改动 `vr_overlay_enabled`：收起时调用
-  `vr_overlay_set_collapsed(true)`，窗口缩到 64×64、只留按钮，并保持按钮在原屏幕位置；展开时按同一
-  锚点恢复 340×500。收起时停止麦克风/KWS 监听，展开后恢复；状态与当前对话不丢。
+- 中间按钮是**收起/展开**，不是关闭，也不改动 `vr_overlay_enabled`：收起时只隐藏 HUD 内容，
+  窗口尺寸和屏幕位置保持 340×500 不变；唯一的按钮固定在展开时底部按钮的位置（距窗口底部 14px，
+  48×48），不要重新居中或改成 64×64。`vr_overlay_set_collapsed` 只更新状态，不得调用
+  `set_size` / `set_position`。收起时停止麦克风/KWS 监听，展开后恢复；状态与当前对话不丢。
   要关闭悬浮窗，在主窗口设置里关闭开关，或 Alt+F4；窗口级关闭仍走 `close_by_user`，会把
   `vr_overlay_enabled` 写回 false 并发 `vr-overlay-setting`。回到连接页或 `replace_clipboard_with_vr`
   关闭时销毁窗口/停止连接，刷新时重建连接；这些路径都不擅自改写开关。**主窗口 `CloseRequested` 必须
@@ -540,25 +564,44 @@ LICENSE、THIRD_PARTY_NOTICES。
 - 悬浮窗与远控页面的连接由 Rust 的 `vr_overlay.rs` 直接完成：`/ws` + 传入地址里的 token；语音上传走
   `/api/quickqa/transcribe`，截图上传走 `/api/quickqa/attachment`。**不要改用本地页面里的浏览器
   WebSocket**：dsh-remote-control 的 `/ws` 在带 `Origin` 时必须与 Host 同源，而 `tauri://` 页面会被拒绝。
-  Rust 客户端不发送 `Origin`，这是它能连接的原因。
-- 语音唤醒只做触发：`@sherpaw/kws`（Sherpa-ONNX WASM）在本地做关键词匹配，模型文件在
-  `public/kws/preload.data`，token 序列在 `src/lib/vr-overlay/wake.ts`；`大肥鱼` = `d à f éi y ú`。
-  命中后本地录音、按静音结束，再把 WAV 交给远控页面的转写接口。不要把唤醒词改成整段 ASR，也不要
-  在唤醒后自己解析语义。
+  Rust 客户端不发送 `Origin`，这是它能连接的原因。WS 握手、两个上传请求以及悬浮窗 WebView 都带
+  `RC-Companion VROverlay/<CARGO_PKG_VERSION>` 的 User-Agent，与主远控页面的 `RC-Companion/<版本>`
+  区分；不要写成硬编码版本，也不要改成浏览器 UA。
+- 语音唤醒只做触发：`src-tauri/src/wake.rs` 用官方 `sherpa-onnx` Rust API 在本机做关键词匹配。
+  模型沿用原有的 `preload.data` 打包格式，放在 `src-tauri/assets/kws/` 并用 `include_bytes!`
+  编入程序，首次使用时解包到 `Data/Cache/KwsModel`。token 序列保存在设置
+  `vr_overlay_wake_tokens` 中，默认 `大肥鱼` = `d à f éi y ú`；设置页用 `pinyin-pro` 生成，以
+  `tokens.txt` 过滤合法的读音。每个字只暴露多音字读音选择，声母、韵母和声调由所选读音自动决定，
+  不再提供独立下拉。前端只采集 16 kHz PCM，每 100 ms 以 int16/base64 调
+  `vr_overlay_wake_audio`；命中后本地录音、按静音结束，再把 WAV 交给远控页面的转写接口。不要把唤醒词
+  改成整段 ASR，也不要在唤醒后自己解析语义；不要再加回 WebAssembly KWS 或 Worker。
 - 音频由 `src/lib/vr-overlay/audio.ts` 统一采集：16 kHz AudioContext、1.2 秒预录、命令阶段约 1.1 秒静音
   结束、最长 20 秒；手动长按与唤醒触发共用同一段录音逻辑。录音开始后人物头像**不能换成取消图标**；
   取消按钮浮在语音按钮正上方（`cancel-float-wrap`），点击或指针进入即取消并丢弃音频。回答结束后要
-  重新 `resumeWake()`/重置 spotter，保证还能说“大肥鱼”继续；不要在回答完成后把唤醒监听留在 paused。
-- 人物只在外部留一个大的黑/白半透明实心圆环，不要再加电平环、轨道引导环或描边环。圆环的两半用
-  `--avatar-ring-inner` / `--avatar-ring-outer`：亮色为白内黑外，暗色为黑内白外；切换主题只换变量，
-  不重建窗口。录音时用人物背后的 `avatar-level-fill` 实心**绿色**电平随麦克风变化（参考
-  dsh-remote-control 的 `.quickqa-ring`：实心填充、不描边）；AI 回答 streaming 时加 `speaking` 类做绿色
-  电平动画。
+  重新 `resumeWake()` 并调 `vr_overlay_wake_reset`，保证还能说唤醒词继续；不要在回答完成后把唤醒
+  监听留在 paused。`syncListening` 必须先 `resetWake` 再标记 `wakeStreamPrimed`，音频块在此之后才能
+  发给 Rust；暂停或命中后要把 `wakeStreamPrimed` 清掉。
+- 人物只在外部留一个半透明实心圆环，不要再加电平环、轨道引导环或描边环。待机圆环用单个
+  `--avatar-ring`：亮色为半透明白，暗色为半透明黑，接近下方按钮；不要恢复内外两层配色。录音时用人物
+  背后的 `avatar-level-fill` 实心电平随麦克风变化，颜色是 WS `settings.pageThemeColor` 与主题默认
+  brand 的 `color-mix(... 20%, transparent)`（参考 dsh-remote-control 的 `.quickqa-ring`：实心填充、
+  不描边）。AI 回答 streaming 时不得再播放呼吸电平动画，也不要保留 `speaking` 类；主题色只从 WS 的
+  `welcome`（`settings`）与后续 `settings`（`data`）帧读取，不要从注入脚本或 CSS 猜测。
 - 回答内容必须经 `marked` 转 HTML 后再由 `DOMPurify` 清洗，链接会去掉 `href`，图片/iframe/style 等
   标签会被禁止；不要直接 `{@html status.answer}`。卡片、取消、截图 × 等出入场动画用 Svelte transition；
   连续电平效果用 CSS，并在 `reduce-motion` 下停止。
 - `.hud-viewport` 负责整个 HUD 的滚动（短内容用 `margin-top:auto` 贴底），`.answer-body` 负责回答框内部
   滚动；`.answer-body` 的 `overscroll-behavior: contain` 保证在回答框里滚到头不会把外层一起带走。
+  `.answer-card` 有 64px 初始高度；`.hud-viewport` 隐藏外层滚动条（`scrollbar-width: none` 与
+  `::-webkit-scrollbar { display: none }`），否则转写/思考的状态卡出现时会在边界反复显示/隐藏并让卡片
+  横向跳动。不要把这两个稳定项删掉，也不要用 `scrollbar-gutter` 代替——它会改变卡片居中。
+  只有临时状态/错误卡（`answer-card.transient`）必须 `overflow: hidden`，避免转写/思考时的瞬时高度变化
+  闪出内部滚动条；历史回答和最新回答都可以滚动。不要把所有 `.answer-body` 都恢复成 `auto`，也不要把
+  历史回答锁成 `hidden`。
+- 角色图默认 `character.webp`（无损 WebP，保留原 PNG 像素），自定义图由 `vr_overlay_set_avatar` 校验 PNG/WebP 后存到
+  `Data/Overlay/avatar-<hash>.<ext>`，设置字段只保存安全文件名；动态 WebP 原样保存，不做转码。
+  设置页与悬浮窗通过 `vr_overlay_avatar` 取 data URL。图片都用 `object-fit: cover; object-position:
+  50% 50%` 居中裁切，默认鲸鱼娘也不需要预裁剪。
 - 截图按钮只能调用 `vr_overlay_capture`（内部走 `capture::capture`），**不要退回到剪贴板**。命令会
   同时生成 160 px 缩略图与最大 1800 px 的 JPEG 预览，避免通过 IPC 传整张 3–10 MB 的 PNG。截图后
   缩略图直接显示在相机按钮内，右上角小 × 只移除本地截图；点击图片用 PhotoSwipe 铺满原悬浮窗，不另开窗口。
@@ -578,8 +621,10 @@ LICENSE、THIRD_PARTY_NOTICES。
   长按必须即时；如果按下后很快松开、引擎还在准备，不能留下永远录音的状态。
 - 悬浮窗处于 `main` 之外的 capability（`src-tauri/capabilities/vr-overlay.json`），需要
   `core:event:allow-listen`、`core:event:allow-unlisten` 和 `core:window:allow-start-dragging`。
-- KWS 的 Worker/WASM 需要 CSP 中的 `worker-src 'self' blob:` 和 `script-src 'self' 'wasm-unsafe-eval'`；
-  `tauri.conf.json` 与 `overlay.html` 两处都要保留。
+- 原生 KWS 不再需要 Worker/WASM，CSP 中不要重新加入 `worker-src` 或 `wasm-unsafe-eval`。模型在
+  `Data/Cache/KwsModel` 中按 metadata 的偏移解包；`wake.rs` 的 `prepare` 只加载一次，窗口关闭时
+  `shutdown` 释放。`keyword_line` 会校验 token 必须存在于 `tokens.txt`，并由
+  `create_stream_with_keywords` 按当前设置建立流，因此改唤醒词不需要重建模型。
 - 悬浮窗的调试端口是 `9224`（仅 debug 构建）；主 chrome 是 `9222`，远控页面是 `9223`。
   新增/删除命令时同步 `lib.rs` 的 `generate_handler!` 和 `src/lib/vr-overlay/api.ts`；
   `vr_overlay_set_collapsed` 是收起/展开的唯一入口。

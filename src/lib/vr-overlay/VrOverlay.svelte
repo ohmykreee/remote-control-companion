@@ -17,7 +17,7 @@
   import PhotoSwipeLightbox from 'photoswipe/lightbox';
   import { Button } from '$lib/components/ui/button/index.js';
   import { copy, setCopyLocale } from '$lib/copy.svelte';
-  import character from './character.png';
+  import character from './character.webp';
   import {
     overlayApi,
     overlayError,
@@ -27,7 +27,6 @@
     type OverlayStatus,
   } from './api';
   import { VoiceEngine, type VoiceSegment } from './audio';
-  import { loadWakeSpotter, releaseWakeSpotter, type WakeSpotter } from './wake';
 
   type LocalPhase =
     | 'idle'
@@ -87,12 +86,19 @@
   let micStarting = $state(false);
   let micBlocked = $state(false);
   let wakeState = $state<'loading' | 'ready' | 'unavailable'>('loading');
+  let wakeWord = $state('大肥鱼');
+  let wakeTokens = $state('d à f éi y ú');
+  let wakeStreamPrimed = false;
+  let avatarName = $state('');
+  let avatarUrl = $state<string | null>(null);
   let screenshot = $state<OverlayCapture | null>(null);
   let theme = $state<'light' | 'dark'>('dark');
+  let accent = $state('');
   let reduceMotion = $state(false);
   let collapsed = $state(false);
   let collapsedBusy = $state(false);
   let themeEventSeen = false;
+  let accentEventSeen = false;
   let turns = $state<Turn[]>([]);
   let turnSeq = 1;
   let conversationSeq = 0;
@@ -102,12 +108,9 @@
   let lastTurnSignature = '';
 
   let engine: VoiceEngine | null = null;
-  let spotter: WakeSpotter | null = null;
   let engineStarting: Promise<boolean> | null = null;
-  let wakeQueue: Float32Array[] = [];
-  let wakeSampleRate = 16_000;
+  let wakeQueue: string[] = [];
   let wakeProcessing = false;
-  let wakeResetPending = false;
   let wakeRetryUsed = false;
   let commandOrigin: 'manual' | 'wake' | null = null;
   let manualStarting = false;
@@ -150,7 +153,6 @@
     }
   }
 
-  const WAKE_WORD = /(?:大肥鱼|大肥魚|大肥渔|大飛魚|大飞鱼|打肥鱼)/u;
   const WAKE_PUNCTUATION = /^[\s，。！？、,.!?;；:：…~～-]+/u;
 
   function stopTimer(): void {
@@ -469,11 +471,15 @@
     if (micBlocked) return copy.vrOverlay.wakeUnavailable;
     if (wakeState === 'loading') return copy.vrOverlay.wakePreparing;
     if (wakeState === 'unavailable') return copy.vrOverlay.wakeUnavailable;
-    return copy.vrOverlay.wakeIdle;
+    return copy.vrOverlay.wakeIdle.replace('{word}', wakeWord);
   });
 
   let wakeChipLoading = $derived(
     micStarting || wakeState === 'loading',
+  );
+
+  let avatarAccent = $derived(
+    accent || (theme === 'light' ? '#3457d5' : '#7d96ff'),
   );
 
   $effect(() => {
@@ -530,6 +536,7 @@
     if (isCollapsed) {
       engine?.stop();
       wakeQueue = [];
+      wakeStreamPrimed = false;
       return;
     }
     if (manualStarting) return;
@@ -537,20 +544,24 @@
     if (!connected || !voiceReady) {
       engine?.stop();
       wakeQueue = [];
+      wakeStreamPrimed = false;
       return;
     }
     if (pending) {
       engine?.pause();
       wakeQueue = [];
+      wakeStreamPrimed = false;
       return;
     }
     if (phase === 'thinking' || phase === 'streaming' || local === 'transcribing' || local === 'capturing') {
       engine?.pause();
       wakeQueue = [];
+      wakeStreamPrimed = false;
       return;
     }
     if (!wakeReady || micBlocked) {
       engine?.pause();
+      wakeStreamPrimed = false;
       return;
     }
     if (!engine?.isRunning) {
@@ -558,24 +569,43 @@
       if (!started || revision !== listenRevision) return;
     }
     if (!canWakeNow) return;
-    engine?.resumeWake();
-    void resetSpotterSoon();
-  }
-
-  async function resetSpotterSoon(): Promise<void> {
-    if (!spotter || wakeResetPending) return;
-    wakeResetPending = true;
-    try {
-      await spotter.reset();
-    } finally {
-      wakeResetPending = false;
+    if (!wakeStreamPrimed) {
+      try {
+        await overlayApi.resetWake();
+      } catch (error) {
+        if (destroyed) return;
+        void overlayApi.log(
+          `唤醒词重置失败: ${overlayError(error).code || 'unknown'}`.slice(0, 300),
+        );
+      }
+      if (revision !== listenRevision || !canWakeNow) return;
+      wakeStreamPrimed = true;
     }
+    engine?.resumeWake();
   }
 
-  function queueWakeAudio(samples: Float32Array, sampleRate: number): void {
-    if (!canWakeNow || !spotter) return;
-    wakeSampleRate = sampleRate;
-    wakeQueue.push(samples);
+  function encodeWakeChunk(samples: Float32Array): string {
+    const bytes = new Uint8Array(samples.length * 2);
+    const view = new DataView(bytes.buffer);
+    for (let index = 0; index < samples.length; index += 1) {
+      const sample = Math.max(-1, Math.min(1, samples[index] ?? 0));
+      view.setInt16(
+        index * 2,
+        sample < 0 ? sample * 0x8000 : sample * 0x7fff,
+        true,
+      );
+    }
+    let binary = '';
+    const block = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += block) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + block));
+    }
+    return btoa(binary);
+  }
+
+  function queueWakeAudio(samples: Float32Array, _sampleRate: number): void {
+    if (!canWakeNow || !wakeStreamPrimed) return;
+    wakeQueue.push(encodeWakeChunk(samples));
     if (wakeQueue.length > 24) {
       wakeQueue.splice(0, wakeQueue.length - 24);
     }
@@ -583,7 +613,7 @@
   }
 
   async function pumpWake(): Promise<void> {
-    if (wakeProcessing || !spotter) return;
+    if (wakeProcessing) return;
     wakeProcessing = true;
     try {
       while (wakeQueue.length) {
@@ -593,26 +623,23 @@
         }
         const chunk = wakeQueue.shift();
         if (!chunk) continue;
-        const hit = await spotter.process(chunk, wakeSampleRate);
+        const hit = await overlayApi.wakeAudio(chunk);
         if (hit) {
           wakeQueue = [];
-          await spotter.reset();
+          wakeStreamPrimed = false;
           await handleWakeDetected();
           break;
         }
       }
     } catch (error) {
       if (destroyed) return;
-      void overlayApi.log(
-        `唤醒词处理失败: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300),
-      );
+      const code = overlayError(error).code;
+      void overlayApi.log(`唤醒词处理失败: ${code || 'unknown'}`.slice(0, 300));
+      wakeQueue = [];
+      wakeStreamPrimed = false;
       if (!wakeRetryUsed) {
         wakeRetryUsed = true;
-        spotter?.dispose();
-        spotter = null;
-        releaseWakeSpotter();
         wakeState = 'loading';
-        wakeQueue = [];
         window.setTimeout(() => {
           if (!destroyed) void loadWakeModel();
         }, 800);
@@ -786,10 +813,11 @@
   }
 
   function stripWakeWord(text: string): string {
-    const match = WAKE_WORD.exec(text);
-    if (!match) return text.trim();
-    if (match.index > 18) return text.trim();
-    const rest = text.slice(match.index + match[0].length);
+    const word = wakeWord.trim();
+    if (!word) return text.trim();
+    const index = text.indexOf(word);
+    if (index < 0 || index > 18) return text.trim();
+    const rest = text.slice(index + word.length);
     return rest.replace(WAKE_PUNCTUATION, '').trim();
   }
 
@@ -879,8 +907,13 @@
   async function syncAfterLightbox(): Promise<void> {
     if (!canWakeNow) return;
     await ensureEngine();
+    try {
+      await overlayApi.resetWake();
+    } catch {
+      /* The next listening cycle will try again. */
+    }
+    wakeStreamPrimed = true;
     engine?.resumeWake();
-    void resetSpotterSoon();
   }
 
   async function toggleCollapsed(): Promise<void> {
@@ -921,12 +954,16 @@
     setCopyLocale(language);
     document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
     if (!themeEventSeen) theme = bootstrap.theme === 'light' ? 'light' : 'dark';
+    if (!accentEventSeen) accent = bootstrap.accent || '';
     reduceMotion = bootstrap.reduce_motion;
     if (!statusEventSeen) status = bootstrap.status;
     seedTurnFromStatus();
     micLabel = bootstrap.microphone_label;
     delayCapture = bootstrap.delay_vr_capture;
+    wakeWord = bootstrap.wake_word || '大肥鱼';
+    wakeTokens = bootstrap.wake_tokens || 'd à f éi y ú';
     booted = true;
+    if (bootstrap.avatar) void loadAvatar(bootstrap.avatar);
     engine = new VoiceEngine({
       onLevel: (value) => {
         level = value;
@@ -948,10 +985,29 @@
   async function loadWakeModel(): Promise<void> {
     try {
       wakeState = 'loading';
-      spotter = await loadWakeSpotter();
+      await overlayApi.prepareWake();
+      if (destroyed) return;
       wakeState = 'ready';
-    } catch {
+    } catch (error) {
+      if (destroyed) return;
+      const code = overlayError(error).code;
+      void overlayApi.log(`唤醒词模型不可用: ${code || 'unknown'}`.slice(0, 300));
       wakeState = 'unavailable';
+    }
+  }
+
+  async function loadAvatar(name: string): Promise<void> {
+    avatarName = name;
+    if (!name) {
+      avatarUrl = null;
+      return;
+    }
+    try {
+      const url = await overlayApi.avatar();
+      if (destroyed || avatarName !== name) return;
+      avatarUrl = url || null;
+    } catch {
+      if (!destroyed && avatarName === name) avatarUrl = null;
     }
   }
 
@@ -978,6 +1034,14 @@
       else unlisteners.push(unlisten);
     });
 
+    void listen<string>('vr-overlay-accent', (event) => {
+      accentEventSeen = true;
+      if (!disposed) accent = event.payload || '';
+    }).then((unlisten) => {
+      if (disposed) unlisten();
+      else unlisteners.push(unlisten);
+    });
+
     void listen<OverlaySettingsPayload>('vr-overlay-settings', (event) => {
       if (disposed) return;
       const next = event.payload;
@@ -989,6 +1053,23 @@
       }
       delayCapture = next.delay_vr_capture;
       reduceMotion = next.reduce_motion;
+      if (next.wake_word !== wakeWord || next.wake_tokens !== wakeTokens) {
+        wakeWord = next.wake_word || '大肥鱼';
+        wakeTokens = next.wake_tokens || 'd à f éi y ú';
+        wakeStreamPrimed = false;
+        void syncListening(
+          status.connected,
+          status.voice_ready,
+          status.phase,
+          localPhase,
+          wakeState === 'ready',
+          status.pending,
+          collapsed,
+        );
+      }
+      if (next.avatar !== avatarName) {
+        void loadAvatar(next.avatar);
+      }
       if (next.microphone_label !== micLabel) {
         micLabel = next.microphone_label;
         if (engine?.isRunning) {
@@ -1025,10 +1106,8 @@
       activeLightbox?.destroy();
       activeLightbox = null;
       engine?.stop();
-      spotter?.dispose();
-      spotter = null;
-      releaseWakeSpotter();
       wakeQueue = [];
+      void overlayApi.resetWake().catch(() => {});
     };
   });
 
@@ -1041,7 +1120,7 @@
     class:theme-light={theme === 'light'}
     class:theme-dark={theme === 'dark'}
     class:reduce-motion={reduceMotion}
-    style={`--level:${level.toFixed(3)}`}
+    style={`--level:${level.toFixed(3)}; --avatar-accent:${avatarAccent}`}
     aria-busy={localPhase === 'transcribing' || localPhase === 'capturing'}
   >
     {#if collapsed}
@@ -1090,6 +1169,7 @@
             <div
               class="hud-card answer-card"
               class:historical={index < turns.length - 1}
+              class:latest={index === turns.length - 1}
               class:error={turn.phase === 'error'}
               class:pending={turn.pending && turn.phase === 'done'}
               aria-live="polite"
@@ -1143,6 +1223,7 @@
             class="hud-card answer-card"
             class:error={statusCard.kind === 'error'}
             class:status={statusCard.kind === 'status'}
+            class:transient={true}
             aria-live="polite"
             transition:fly={{ y: motionDuration(6), duration: motionDuration(180) }}
           >
@@ -1176,7 +1257,7 @@
         {#if wakeChip}
           <div
             class="wake-chip"
-            title={copy.vrOverlay.wakeHint}
+            title={copy.vrOverlay.wakeHint.replace('{word}', wakeWord)}
             transition:fly={{ y: motionDuration(4), duration: motionDuration(160) }}
           >
             {#if wakeChipLoading}
@@ -1194,7 +1275,6 @@
         <div
           class="avatar-shell"
           class:capturing={isCaptureActive()}
-          class:speaking={status.phase === 'streaming'}
           role="button"
           tabindex="-1"
           aria-label={copy.vrOverlay.dragHint}
@@ -1204,7 +1284,12 @@
         >
           <span class="avatar-level-fill" aria-hidden="true"></span>
           <span class="avatar-disc">
-            <img src={character} alt="" draggable="false" />
+            <img
+              class:custom-avatar={avatarUrl !== null}
+              src={avatarUrl ?? character}
+              alt=""
+              draggable="false"
+            />
           </span>
         </div>
 

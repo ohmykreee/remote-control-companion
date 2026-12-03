@@ -24,6 +24,10 @@ export interface OverlayBootstrap {
   reduce_motion: boolean;
   microphone_label: string;
   delay_vr_capture: boolean;
+  wake_word: string;
+  wake_tokens: string;
+  avatar: string;
+  accent: string;
   status: OverlayStatus;
 }
 
@@ -32,6 +36,9 @@ export interface OverlaySettingsPayload {
   reduce_motion: boolean;
   microphone_label: string;
   delay_vr_capture: boolean;
+  wake_word: string;
+  wake_tokens: string;
+  avatar: string;
 }
 
 export interface OverlayCapture {
@@ -68,6 +75,10 @@ export const overlayApi = {
   reset: () => invoke<void>('vr_overlay_reset'),
   transcribe: (audio: string) => invoke<string>('vr_overlay_transcribe', { audio }),
   capture: () => invoke<OverlayCapture>('vr_overlay_capture'),
+  prepareWake: () => invoke<void>('vr_overlay_wake_prepare'),
+  wakeAudio: (audio: string) => invoke<boolean>('vr_overlay_wake_audio', { audio }),
+  resetWake: () => invoke<void>('vr_overlay_wake_reset'),
+  avatar: () => invoke<string | null>('vr_overlay_avatar'),
   setCollapsed: (collapsed: boolean) =>
     invoke<void>('vr_overlay_set_collapsed', { collapsed }),
   log: (message: string) => invoke<void>('vr_overlay_log', { message }).catch(() => {}),

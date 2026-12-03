@@ -12,6 +12,9 @@ export interface Settings {
   replace_clipboard_with_vr: boolean;
   delay_vr_capture: boolean;
   vr_overlay_enabled: boolean;
+  vr_overlay_avatar: string;
+  vr_overlay_wake_word: string;
+  vr_overlay_wake_tokens: string;
   force_secure_context: boolean;
   auto_secure_context: boolean;
   window_opacity: number;
@@ -54,6 +57,11 @@ export interface OscPreview {
   panel: string;
 }
 
+export interface OverlayAvatar {
+  filename: string;
+  data_url: string;
+}
+
 export interface Bootstrap {
   app: AppInfo;
   settings: Settings;
@@ -70,6 +78,9 @@ export const DEFAULT_SETTINGS: Settings = {
   replace_clipboard_with_vr: false,
   delay_vr_capture: false,
   vr_overlay_enabled: false,
+  vr_overlay_avatar: '',
+  vr_overlay_wake_word: '大肥鱼',
+  vr_overlay_wake_tokens: 'd à f éi y ú',
   force_secure_context: false,
   auto_secure_context: true,
   window_opacity: 100,
@@ -95,6 +106,10 @@ export const api = {
     invoke<LayoutState>('open_remote', { address, remember }),
   refreshRemote: () => invoke<LayoutState>('refresh_remote'),
   getOscPreview: () => invoke<OscPreview>('get_osc_preview'),
+  getOverlayAvatar: () => invoke<string | null>('vr_overlay_avatar'),
+  setOverlayAvatar: (data: string) =>
+    invoke<OverlayAvatar>('vr_overlay_set_avatar', { data }),
+  clearOverlayAvatar: () => invoke<void>('vr_overlay_clear_avatar'),
   setOverlay: (active: boolean) => invoke<LayoutState>('set_chrome_overlay', { active }),
   quitApp: () => invoke<void>('quit_app'),
 };

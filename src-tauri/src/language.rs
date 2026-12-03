@@ -119,6 +119,7 @@ fn handle_ui_message(app: &AppHandle, value: &serde_json::Value) {
 pub fn reset_theme(app: &AppHandle) {
     let _ = app.emit_to(crate::layout::CHROME_LABEL, "remote-theme", "dark");
     crate::vr_overlay::set_theme(app, "dark");
+    crate::vr_overlay::set_accent(app, "");
     #[cfg(target_os = "linux")]
     crate::linux_webview::set_theme(app, "dark");
 }

@@ -1,15 +1,26 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { Switch } from '$lib/components/ui/switch/index.js';
   import { Slider } from '$lib/components/ui/slider/index.js';
   import { Input } from '$lib/components/ui/input/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Checkbox } from '$lib/components/ui/checkbox/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
+  import * as Select from '$lib/components/ui/select/index.js';
   import * as ToggleGroup from '$lib/components/ui/toggle-group/index.js';
   import MicrophonePanel from './MicrophonePanel.svelte';
   import { companion } from '$lib/state.svelte';
   import { copy } from '$lib/copy.svelte';
   import { api, type EdgeSide, type OscPreview, type VrchatOscMode } from '$lib/api';
+  import character from '../vr-overlay/character.webp';
+  import {
+    buildWakeEditor,
+    hasMultipleReadings,
+    setSyllableReading,
+    tokensForEditor,
+    type WakeEditor,
+    type WakeSyllable,
+  } from '../vr-overlay/wake-word';
 
   let { dialog = false }: { dialog?: boolean } = $props();
 
@@ -22,6 +33,13 @@
   let oscCustomText = $state(companion.settings.vrchat_osc_custom_text);
   let oscPreview = $state<OscPreview>({ connected: false, items: [], panel: '' });
   let customPreviewMode = $state<'auto' | 'all' | 'text'>('auto');
+  let avatarInput = $state<HTMLInputElement | null>(null);
+  let avatarPreview = $state<string | null>(null);
+  let avatarBusy = $state(false);
+  let avatarError = $state('');
+  let wakeDraft = $state('');
+  let wakeEditor = $state<WakeEditor | null>(null);
+  let wakeError = $state('');
   let customSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let customLineCount = $derived(oscCustomText.split('\n').length);
   let customTooManyLines = $derived(customLineCount > 4);
@@ -67,6 +85,168 @@
 
   function setVrOverlay(checked: boolean): void {
     void companion.save({ vr_overlay_enabled: checked });
+  }
+
+  function overlayErrorCode(error: unknown): string {
+    if (typeof error === 'object' && error !== null) {
+      const code = (error as { code?: unknown }).code;
+      if (typeof code === 'string') return code;
+    }
+    return '';
+  }
+
+  async function loadAvatarPreview(): Promise<void> {
+    if (!companion.settings.vr_overlay_avatar) {
+      avatarPreview = null;
+      return;
+    }
+    try {
+      avatarPreview = await api.getOverlayAvatar();
+    } catch {
+      avatarPreview = null;
+    }
+  }
+
+  function chooseAvatar(): void {
+    if (avatarBusy) return;
+    avatarInput?.click();
+  }
+
+  function readFileAsDataUrl(file: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        resolve(typeof reader.result === 'string' ? reader.result : '');
+      };
+      reader.onerror = () => reject(new Error('read-failed'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function onAvatarFile(event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    avatarError = '';
+    const lowerName = file.name.toLowerCase();
+    const extensionType = lowerName.endsWith('.png')
+      ? 'image/png'
+      : lowerName.endsWith('.webp')
+        ? 'image/webp'
+        : '';
+    const mime = file.type === 'image/png' || file.type === 'image/webp'
+      ? file.type
+      : extensionType;
+    if (!mime) {
+      avatarError = copy.settings.screenshot.avatarType;
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      avatarError = copy.settings.screenshot.avatarTooLarge;
+      return;
+    }
+    avatarBusy = true;
+    try {
+      const dataUrl = await readFileAsDataUrl(
+        file.type === mime ? file : file.slice(0, file.size, mime),
+      );
+      if (!dataUrl) {
+        avatarError = copy.settings.screenshot.avatarReadFailed;
+        return;
+      }
+      const result = await api.setOverlayAvatar(dataUrl);
+      companion.settings = {
+        ...companion.settings,
+        vr_overlay_avatar: result.filename,
+      };
+      avatarPreview = result.data_url;
+    } catch (error) {
+      const code = overlayErrorCode(error);
+      if (code === 'avatar-too-large') avatarError = copy.settings.screenshot.avatarTooLarge;
+      else if (code === 'avatar-type' || code === 'avatar-invalid') {
+        avatarError = copy.settings.screenshot.avatarType;
+      } else {
+        avatarError = copy.settings.screenshot.avatarSaveFailed;
+      }
+    } finally {
+      avatarBusy = false;
+    }
+  }
+
+  async function resetAvatar(): Promise<void> {
+    if (avatarBusy) return;
+    avatarBusy = true;
+    avatarError = '';
+    try {
+      await api.clearOverlayAvatar();
+      companion.settings = { ...companion.settings, vr_overlay_avatar: '' };
+      avatarPreview = null;
+    } catch {
+      avatarError = copy.settings.screenshot.avatarSaveFailed;
+    } finally {
+      avatarBusy = false;
+    }
+  }
+
+  function wakeWordError(): string {
+    const word = wakeDraft.trim();
+    if (!/^[\u3400-\u9fff]{1,5}$/u.test(word)) {
+      return copy.settings.screenshot.wakeWordInvalid;
+    }
+    return '';
+  }
+
+  function applyWakeEditor(editor: WakeEditor): void {
+    wakeEditor = editor;
+    const tokens = tokensForEditor(editor);
+    if (
+      editor.word !== companion.settings.vr_overlay_wake_word ||
+      tokens !== companion.settings.vr_overlay_wake_tokens
+    ) {
+      void companion.save({
+        vr_overlay_wake_word: editor.word,
+        vr_overlay_wake_tokens: tokens,
+      });
+    }
+  }
+
+  function commitWakeWord(): void {
+    const invalid = wakeWordError();
+    if (invalid) {
+      wakeError = invalid;
+      return;
+    }
+    const word = wakeDraft.trim();
+    wakeDraft = word;
+    const editor = buildWakeEditor(
+      word,
+      word === companion.settings.vr_overlay_wake_word
+        ? companion.settings.vr_overlay_wake_tokens
+        : '',
+    );
+    if (!editor) {
+      wakeError = copy.settings.screenshot.wakeWordUnsupported;
+      wakeEditor = null;
+      return;
+    }
+    wakeError = '';
+    applyWakeEditor(editor);
+  }
+
+  function changeWakeReading(index: number, value: string): void {
+    if (!wakeEditor) return;
+    applyWakeEditor(setSyllableReading(wakeEditor, index, value));
+  }
+
+  function readingValue(syllable: WakeSyllable): string {
+    return `${syllable.initial}${syllable.final}`;
+  }
+
+  function readingOptions(syllable: WakeSyllable): string[] {
+    const options = syllable.readings.map((reading) => reading.pinyin);
+    const current = readingValue(syllable);
+    return options.includes(current) ? options : [current, ...options];
   }
 
   function setSecureContext(checked: boolean): void {
@@ -226,6 +406,17 @@
   function setOscPushEnabled(checked: boolean): void {
     void companion.save({ vrchat_osc_push_enabled: checked });
   }
+
+  onMount(() => {
+    wakeDraft = companion.settings.vr_overlay_wake_word;
+    const editor = buildWakeEditor(
+      wakeDraft,
+      companion.settings.vr_overlay_wake_tokens,
+    );
+    wakeEditor = editor;
+    if (editor) applyWakeEditor(editor);
+    void loadAvatarPreview();
+  });
 
   $effect(() => {
     const mode = companion.settings.vrchat_osc_mode;
@@ -413,6 +604,135 @@
           aria-label={copy.settings.screenshot.overlay}
         />
       </div>
+
+      {#if companion.settings.vr_overlay_enabled}
+        <div class="overlay-config">
+          <div class="field-block">
+            <span class="field-title">{copy.settings.screenshot.avatar}</span>
+            <div class="avatar-config">
+              <div class="avatar-preview" class:custom={Boolean(avatarPreview)}>
+                <img src={avatarPreview ?? character} alt="" draggable="false" />
+              </div>
+              <div class="avatar-config-copy">
+                <div class="avatar-config-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    class="avatar-action"
+                    disabled={avatarBusy}
+                    onclick={chooseAvatar}
+                  >
+                    {avatarBusy
+                      ? copy.settings.screenshot.avatarReading
+                      : copy.settings.screenshot.avatarChoose}
+                  </Button>
+                  {#if companion.settings.vr_overlay_avatar}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      class="avatar-action avatar-reset"
+                      disabled={avatarBusy}
+                      onclick={resetAvatar}
+                    >
+                      {copy.settings.screenshot.avatarReset}
+                    </Button>
+                  {/if}
+                </div>
+                <p class="field-hint">{copy.settings.screenshot.avatarHint}</p>
+                {#if !companion.settings.vr_overlay_avatar}
+                  <p class="field-hint">{copy.settings.screenshot.avatarDefault}</p>
+                {/if}
+                {#if avatarError}
+                  <p class="field-error">{avatarError}</p>
+                {/if}
+              </div>
+            </div>
+            <input
+              class="avatar-file-input"
+              type="file"
+              accept="image/png,image/webp"
+              aria-label={copy.settings.screenshot.avatarChoose}
+              bind:this={avatarInput}
+              onchange={onAvatarFile}
+            />
+          </div>
+
+          <div class="field-block wake-config">
+            <div class="field-head">
+              <span class="field-title">{copy.settings.screenshot.wakeWord}</span>
+              <span class="field-value">{wakeDraft.length}/5</span>
+            </div>
+            <Input
+              class="wake-word-input"
+              bind:value={wakeDraft}
+              maxlength={5}
+              spellcheck={false}
+              autocomplete="off"
+              placeholder={copy.settings.screenshot.wakeWordPlaceholder}
+              aria-label={copy.settings.screenshot.wakeWord}
+              aria-invalid={Boolean(wakeError)}
+              onblur={commitWakeWord}
+              onkeydown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+            <p class="field-hint">{copy.settings.screenshot.wakeWordHint}</p>
+            {#if wakeError}
+              <p class="field-error">{wakeError}</p>
+            {/if}
+            {#if wakeEditor}
+              <div class="wake-token-preview">
+                <span>{copy.settings.screenshot.wakeTokens}</span>
+                <code>{tokensForEditor(wakeEditor)}</code>
+              </div>
+              <div class="wake-syllables">
+                {#each wakeEditor.syllables as syllable, index (syllable.char + index)}
+                  <div class="wake-syllable">
+                    <span class="wake-char">{syllable.char}</span>
+                    <div class="wake-fields">
+                      <div class="wake-field">
+                        <span class="wake-field-label">{copy.settings.screenshot.wakeReading}</span>
+                        {#if hasMultipleReadings(syllable)}
+                          <Select.Root
+                            type="single"
+                            value={readingValue(syllable)}
+                            onValueChange={(value) => value && changeWakeReading(index, value)}
+                          >
+                            <Select.Trigger
+                              class="wake-select"
+                              size="sm"
+                              aria-label={`${syllable.char} ${copy.settings.screenshot.wakeReading}`}
+                            >
+                              <Select.Value />
+                            </Select.Trigger>
+                            <Select.Content class="wake-select-content">
+                              {#each readingOptions(syllable) as reading (reading)}
+                                <Select.Item class="wake-option" value={reading} label={reading}>
+                                  {reading}
+                                </Select.Item>
+                              {/each}
+                            </Select.Content>
+                          </Select.Root>
+                        {:else}
+                          <span class="wake-reading-static">{readingValue(syllable)}</span>
+                        {/if}
+                      </div>
+                    </div>
+                  </div>
+                {/each}
+              </div>
+              <p class="field-hint">{copy.settings.screenshot.wakeTokensHint}</p>
+            {:else}
+              <p class="field-hint">{copy.settings.screenshot.wakeTokensEmpty}</p>
+            {/if}
+          </div>
+        </div>
+      {/if}
     {/if}
 
     <p class="section-note">{copy.settings.screenshot.note}</p>
@@ -1030,5 +1350,220 @@
   :global(.osc-toggle-item[data-state='on']:hover) {
     background: #f1f4f9;
     color: #131820;
+  }
+
+  .overlay-config {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding-top: 14px;
+    border-top: 1px solid rgb(255 255 255 / 6%);
+  }
+
+  .avatar-config {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 9px;
+  }
+
+  .avatar-preview {
+    position: relative;
+    flex: none;
+    width: 72px;
+    height: 72px;
+    overflow: hidden;
+    border-radius: 999px;
+    border: 1px solid rgb(255 255 255 / 14%);
+    background:
+      radial-gradient(circle at 50% 35%, rgb(91 118 174 / 32%), transparent 68%),
+      #0b1018;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 3%);
+  }
+
+  .avatar-preview img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 50%;
+    -webkit-user-drag: none;
+  }
+
+  .avatar-config-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .avatar-config-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  :global(.avatar-action) {
+    height: 28px;
+    padding-inline: 9px;
+    font-size: 11px;
+  }
+
+  :global(.avatar-reset) {
+    color: #8491a6;
+  }
+
+  :global(.avatar-reset:hover) {
+    color: #dce5f4;
+  }
+
+  .avatar-file-input {
+    display: none;
+  }
+
+  .wake-config {
+    padding-top: 14px;
+    border-top: 1px solid rgb(255 255 255 / 6%);
+  }
+
+  :global(.wake-word-input) {
+    height: 32px;
+    margin-top: 8px;
+    border-color: rgb(255 255 255 / 9%);
+    border-radius: 7px;
+    background: rgb(255 255 255 / 3%);
+    font-size: 12px;
+    color: #dce5f4;
+  }
+
+  :global(.wake-word-input::placeholder) {
+    color: #505d71;
+  }
+
+  .wake-token-preview {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 9px;
+    padding: 7px 9px;
+    border: 1px solid rgb(255 255 255 / 7%);
+    border-radius: 7px;
+    background: rgb(0 0 0 / 16%);
+    min-width: 0;
+  }
+
+  .wake-token-preview span {
+    flex: none;
+    color: #68768c;
+    font-size: 10px;
+  }
+
+  .wake-token-preview code {
+    min-width: 0;
+    overflow: hidden;
+    color: #a9c3ec;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wake-syllables {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 8px;
+  }
+
+  .wake-syllable {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 9px;
+    border: 1px solid rgb(255 255 255 / 6%);
+    border-radius: 9px;
+    background: rgb(255 255 255 / 1.5%);
+  }
+
+  .wake-char {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 27px;
+    height: 27px;
+    margin-top: 17px;
+    border-radius: 7px;
+    border: 1px solid rgb(255 255 255 / 8%);
+    background: rgb(255 255 255 / 4%);
+    color: #e7edf7;
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  .wake-fields {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .wake-field {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .wake-reading-static {
+    display: flex;
+    align-items: center;
+    width: 150px;
+    max-width: 100%;
+    height: 30px;
+    padding-inline: 9px;
+    border: 1px solid rgb(255 255 255 / 6%);
+    border-radius: 6px;
+    background: rgb(255 255 255 / 2%);
+    color: #aebbd0;
+    font-size: 11.5px;
+  }
+
+  .wake-field-label {
+    color: #68768c;
+    font-size: 9.5px;
+    line-height: 1.3;
+  }
+
+  :global(.wake-select) {
+    width: 150px;
+    max-width: 100%;
+    height: 30px !important;
+    padding-inline: 9px 7px !important;
+    border-color: rgb(255 255 255 / 8%) !important;
+    border-radius: 6px !important;
+    background: rgb(255 255 255 / 3%) !important;
+    color: #cbd7e8 !important;
+    font-size: 11.5px;
+  }
+
+  :global(.wake-select:focus-visible) {
+    border-color: rgb(111 139 255 / 55%) !important;
+    box-shadow: 0 0 0 2px rgb(82 110 245 / 12%);
+  }
+
+  /* Scope the compact menu styling to the wake-word select. The popup and the
+     selected row use the same radius so the corners do not look mismatched. */
+  :global(.wake-select-content) {
+    min-width: 150px;
+    padding: 4px;
+    border-radius: 6px;
+  }
+
+  :global(.wake-option) {
+    border-radius: 6px;
+    padding-block: 5px;
+    font-size: 12px;
   }
 </style>

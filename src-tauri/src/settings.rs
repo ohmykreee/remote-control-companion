@@ -15,6 +15,9 @@ pub struct Settings {
     pub replace_clipboard_with_vr: bool,
     pub delay_vr_capture: bool,
     pub vr_overlay_enabled: bool,
+    pub vr_overlay_avatar: String,
+    pub vr_overlay_wake_word: String,
+    pub vr_overlay_wake_tokens: String,
     pub force_secure_context: bool,
     pub auto_secure_context: bool,
     pub window_opacity: u8,
@@ -39,6 +42,9 @@ pub const VRC_OSC_CUSTOM_MAX_LINES: usize = 4;
 pub const DEFAULT_VRC_OSC_HOST: &str = "127.0.0.1";
 pub const DEFAULT_VRC_OSC_PORT: u16 = 9000;
 pub const DEFAULT_VRC_OSC_MODE: &str = "clock";
+pub const DEFAULT_WAKE_WORD: &str = "大肥鱼";
+pub const DEFAULT_WAKE_TOKENS: &str = "d à f éi y ú";
+pub const MAX_WAKE_WORD_CHARS: usize = 5;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -51,6 +57,9 @@ impl Default for Settings {
             replace_clipboard_with_vr: false,
             delay_vr_capture: false,
             vr_overlay_enabled: false,
+            vr_overlay_avatar: String::new(),
+            vr_overlay_wake_word: DEFAULT_WAKE_WORD.to_string(),
+            vr_overlay_wake_tokens: DEFAULT_WAKE_TOKENS.to_string(),
             force_secure_context: false,
             auto_secure_context: true,
             window_opacity: 100,
@@ -93,6 +102,9 @@ impl Settings {
             self.delay_vr_capture = false;
             self.vr_overlay_enabled = false;
         }
+        self.vr_overlay_avatar = sanitize_avatar_name(&self.vr_overlay_avatar);
+        self.vr_overlay_wake_word = sanitize_wake_word(&self.vr_overlay_wake_word);
+        self.vr_overlay_wake_tokens = sanitize_wake_tokens(&self.vr_overlay_wake_tokens);
         self.window_opacity = self.window_opacity.clamp(MIN_WINDOW_OPACITY, 100);
         self.boss_key = self.boss_key.trim().to_string();
         if self.boss_key.len() > 64 {
@@ -122,6 +134,88 @@ impl Settings {
             }
         }
         self.edge_autohide_edges = edges;
+    }
+}
+
+pub(crate) fn sanitize_avatar_name(raw: &str) -> String {
+    let name = raw.trim();
+    if name.is_empty()
+        || name.len() > 96
+        || !name.starts_with("avatar-")
+        || !(name.ends_with(".png") || name.ends_with(".webp"))
+        || !name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '.'))
+    {
+        return String::new();
+    }
+    name.to_string()
+}
+
+fn is_han(character: char) -> bool {
+    matches!(character as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF)
+}
+
+fn sanitize_wake_word(raw: &str) -> String {
+    let word: String = raw
+        .trim()
+        .chars()
+        .filter(|character| is_han(*character))
+        .take(MAX_WAKE_WORD_CHARS)
+        .collect();
+    if word.is_empty() {
+        DEFAULT_WAKE_WORD.to_string()
+    } else {
+        word
+    }
+}
+
+fn sanitize_wake_tokens(raw: &str) -> String {
+    let tokens: Vec<&str> = raw
+        .split_whitespace()
+        .filter(|token| {
+            !token.is_empty()
+                && token.chars().all(|character| {
+                    character.is_ascii_alphabetic()
+                        || matches!(
+                            character,
+                            'ā' | 'á'
+                                | 'ǎ'
+                                | 'à'
+                                | 'ē'
+                                | 'é'
+                                | 'ě'
+                                | 'è'
+                                | 'ī'
+                                | 'í'
+                                | 'ǐ'
+                                | 'ì'
+                                | 'ō'
+                                | 'ó'
+                                | 'ǒ'
+                                | 'ò'
+                                | 'ū'
+                                | 'ú'
+                                | 'ǔ'
+                                | 'ù'
+                                | 'ǖ'
+                                | 'ǘ'
+                                | 'ǚ'
+                                | 'ǜ'
+                                | 'ü'
+                                | 'ń'
+                                | 'ň'
+                                | 'ǹ'
+                                | 'ḿ'
+                        )
+                })
+        })
+        .take(20)
+        .collect();
+    if tokens.is_empty() {
+        DEFAULT_WAKE_TOKENS.to_string()
+    } else {
+        tokens.join(" ")
     }
 }
 
@@ -317,5 +411,42 @@ mod tests {
         };
         settings.sanitize();
         assert_eq!(settings.vrchat_osc_mode, "custom");
+    }
+
+    #[test]
+    fn sanitize_normalizes_wake_word_and_tokens() {
+        let mut settings = Settings {
+            vr_overlay_wake_word: "  大肥鱼  ".to_string(),
+            vr_overlay_wake_tokens: "  d   à  f éi   y ú ".to_string(),
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert_eq!(settings.vr_overlay_wake_word, "大肥鱼");
+        assert_eq!(settings.vr_overlay_wake_tokens, "d à f éi y ú");
+    }
+
+    #[test]
+    fn sanitize_replaces_empty_wake_word_and_tokens() {
+        let mut settings = Settings {
+            vr_overlay_wake_word: "abc".to_string(),
+            vr_overlay_wake_tokens: "not-a-token".to_string(),
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert_eq!(settings.vr_overlay_wake_word, DEFAULT_WAKE_WORD);
+        assert_eq!(settings.vr_overlay_wake_tokens, DEFAULT_WAKE_TOKENS);
+    }
+
+    #[test]
+    fn sanitize_rejects_unsafe_avatar_names() {
+        let mut settings = Settings {
+            vr_overlay_avatar: "../secret.png".to_string(),
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert!(settings.vr_overlay_avatar.is_empty());
+        settings.vr_overlay_avatar = "avatar-0123456789abcdef.webp".to_string();
+        settings.sanitize();
+        assert_eq!(settings.vr_overlay_avatar, "avatar-0123456789abcdef.webp");
     }
 }
